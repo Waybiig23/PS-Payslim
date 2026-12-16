@@ -117,8 +117,7 @@ export const DEFAULT_AVATAR_CONFIG: AvatarConfig = {
   bgColor: '#E9F5F2',
 };
 
-export const SCHOOL_LOGO_PATH =
-  '/assets/aistudio/74b672b0a0fe6de292eed2faf8773242_86f26cc5.jpeg';
+export const SCHOOL_LOGO_PATH = `${import.meta.env.BASE_URL}assets/aistudio/74b672b0a0fe6de292eed2faf8773242_86f26cc5.jpeg`;
 
 export const DEPARTMENTS = [
   'บริหารงานทั่วไป / ผู้บริหาร',
