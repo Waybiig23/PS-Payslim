@@ -66,7 +66,7 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
         ) {
           localStorage.setItem(lastNotifiedKey, '1');
           new Notification(
-            `PS PaySlim — เปิดรับชั่งน้ำหนักสัปดาห์ที่ ${activeRound.weekNumber} แล้ว!`,
+            `PS Slim — เปิดรับชั่งน้ำหนักสัปดาห์ที่ ${activeRound.weekNumber} แล้ว!`,
             {
               body: `สวัสดี ${teacher.nickname} รอบวันชั่ง ${formatThaiDate(activeRound.weighInDate)} กำลังเปิดรับบันทึกน้ำหนักอยู่ครับ`,
             }
@@ -93,7 +93,7 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
     const result = await Notification.requestPermission();
     setNotifPermission(result);
     if (result === 'granted') {
-      new Notification('เปิดการแจ้งเตือน PS PaySlim สำเร็จ!', {
+      new Notification('เปิดการแจ้งเตือน PS Slim สำเร็จ!', {
         body: `ระบบจะเตือนคุณทุกวันเวลา ${teacher.reminderTime} น. เมื่อท่าน ผอ. เปิดรอบชั่งน้ำหนัก`,
       });
     }

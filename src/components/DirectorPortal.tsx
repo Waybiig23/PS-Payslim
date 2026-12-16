@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { type User } from 'firebase/auth';
 import {
   collection,
@@ -23,9 +23,10 @@ import {
   KeyRound,
   Lock,
   Plus,
-  Settings,
+  Search,
   ShieldCheck,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -37,6 +38,7 @@ import {
   sanitizeStr,
   SCHOOL_LOGO_PATH,
   sha256Hex,
+  sortTeachersForAward,
   type ChallengeSettings,
   type TeacherProfile,
   type WeighInRound,
@@ -76,18 +78,22 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
   const [comments, setComments] = useState<Record<string, string>>({});
   const [processingId, setProcessingId] = useState<string | null>(null);
 
-  // Campaign settings form
-  const [currentWeek, setCurrentWeek] = useState(String(settings.currentWeek));
-  const [announcement, setAnnouncement] = useState(settings.announcement);
-  const [reward1, setReward1] = useState(String(settings.rewardFirstPct));
-  const [reward2, setReward2] = useState(String(settings.rewardSecondPct));
-  const [reward3, setReward3] = useState(String(settings.rewardThirdPct));
-  const [savingSettings, setSavingSettings] = useState(false);
+  // Director Portal view filter (keep everything clean and non-overlapping)
+  const [sectionView, setSectionView] = useState<
+    'all' | 'rounds' | 'pending' | 'teachers' | 'awards'
+  >('all');
 
-  // Starting weight adjustment
-  const [editTeacherId, setEditTeacherId] = useState('');
+  // Campaign announcement & finalize state
+  const [announcement, setAnnouncement] = useState(settings.announcement);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+
+  // Unified inline teacher starting & target weight editor
+  const [teacherSearch, setTeacherSearch] = useState('');
+  const [editingTeacherUid, setEditingTeacherUid] = useState<string | null>(null);
   const [editStartKg, setEditStartKg] = useState('');
-  const [savingStartKg, setSavingStartKg] = useState(false);
+  const [editTargetKg, setEditTargetKg] = useState('');
+  const [savingTeacherWeights, setSavingTeacherWeights] = useState(false);
 
   // Weigh-in round creation & editing state
   const suggestedNextWeek =
@@ -112,11 +118,7 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
   }, [suggestedNextWeek]);
 
   useEffect(() => {
-    setCurrentWeek(String(settings.currentWeek));
     setAnnouncement(settings.announcement);
-    setReward1(String(settings.rewardFirstPct));
-    setReward2(String(settings.rewardSecondPct));
-    setReward3(String(settings.rewardThirdPct));
   }, [settings]);
 
   // Listen to pending logs only after Director Gate is unlocked
@@ -244,18 +246,24 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
     setSavingSettings(true);
     try {
       const ref = doc(db, 'settings', 'challenge');
+      const latestWeek =
+        rounds.length > 0
+          ? Math.max(...rounds.map((r) => r.weekNumber))
+          : settings.currentWeek || 1;
       await setDoc(ref, {
         schoolName: 'โรงเรียนบ้านป่าเสร้า',
         directorName: 'ผอ.กฤษดาพร นทีนันทน์',
-        campaignTitle: 'PS PaySlim (ผอมปั๊บ รับเงินเพิ่ม)',
-        currentWeek: clampNum(Math.round(Number(currentWeek)), 1, 52),
+        campaignTitle: 'PS Slim (ผอมปั๊บ รับรางวัล)',
+        currentWeek: clampNum(latestWeek, 1, 52),
         announcement: sanitizeStr(announcement, 400),
-        rewardFirstPct: Number(clampNum(parseFloat(reward1), 0, 20).toFixed(2)),
-        rewardSecondPct: Number(clampNum(parseFloat(reward2), 0, 20).toFixed(2)),
-        rewardThirdPct: Number(clampNum(parseFloat(reward3), 0, 20).toFixed(2)),
+        rewardFirstPct: 0,
+        rewardSecondPct: 0,
+        rewardThirdPct: 0,
+        isFinalized: Boolean(settings.isFinalized),
+        finalizedAtLabel: sanitizeStr(settings.finalizedAtLabel || '', 80),
         updatedAt: serverTimestamp(),
       });
-      onNotify('อัปเดตประกาศและรางวัลจากท่าน ผอ. เรียบร้อยแล้ว');
+      onNotify('อัปเดตประกาศจากท่าน ผอ. เรียบร้อยแล้ว');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'settings/challenge');
     } finally {
@@ -263,12 +271,55 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
     }
   };
 
-  const handleAdjustStartingWeight = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetTeacher = teachers.find((t) => t.uid === editTeacherId);
-    if (!targetTeacher) return;
+  const handleToggleFinalize = async (finalize: boolean) => {
+    setFinalizing(true);
+    try {
+      const ref = doc(db, 'settings', 'challenge');
+      const latestWeek =
+        rounds.length > 0
+          ? Math.max(...rounds.map((r) => r.weekNumber))
+          : settings.currentWeek || 1;
+      const dateLabel = finalize ? formatThaiDate(getTodayIsoDate()) : '';
+      await setDoc(ref, {
+        schoolName: 'โรงเรียนบ้านป่าเสร้า',
+        directorName: 'ผอ.กฤษดาพร นทีนันทน์',
+        campaignTitle: 'PS Slim (ผอมปั๊บ รับรางวัล)',
+        currentWeek: clampNum(latestWeek, 1, 52),
+        announcement: sanitizeStr(announcement, 400),
+        rewardFirstPct: 0,
+        rewardSecondPct: 0,
+        rewardThirdPct: 0,
+        isFinalized: finalize,
+        finalizedAtLabel: sanitizeStr(dateLabel, 80),
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(
+        finalize
+          ? 'กดสรุปผลโครงการและประกาศรางวัลอันดับ 1, 2, 3 เรียบร้อยแล้ว!'
+          : 'เปิดการแข่งขันต่อเนื่องอีกครั้งแล้ว'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/challenge');
+    } finally {
+      setFinalizing(false);
+    }
+  };
+
+  const filteredTeachers = useMemo(() => {
+    const q = teacherSearch.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(
+      (t) =>
+        t.displayName.toLowerCase().includes(q) ||
+        t.nickname.toLowerCase().includes(q) ||
+        t.department.toLowerCase().includes(q)
+    );
+  }, [teachers, teacherSearch]);
+
+  const handleSaveTeacherWeights = async (targetTeacher: TeacherProfile) => {
     const newStart = Number(clampNum(parseFloat(editStartKg), 30, 250).toFixed(1));
-    setSavingStartKg(true);
+    const newTarget = Number(clampNum(parseFloat(editTargetKg), 30, 250).toFixed(1));
+    setSavingTeacherWeights(true);
     try {
       const approvedSnap = await getDocs(
         query(
@@ -285,6 +336,7 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
       const batch = writeBatch(db);
       batch.update(doc(db, 'teachers', targetTeacher.uid), {
         startingWeight: newStart,
+        targetWeight: newTarget,
         currentWeight: nextStats.currentWeight,
         totalLostKg: nextStats.totalLostKg,
         totalLostPercent: nextStats.totalLostPercent,
@@ -294,12 +346,14 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
-      setEditStartKg('');
-      onNotify(`ปรับแก้น้ำหนักตั้งต้นของ ${targetTeacher.displayName} เป็น ${newStart} กก. แล้ว`);
+      setEditingTeacherUid(null);
+      onNotify(
+        `บันทึกน้ำหนักตั้งต้น (${newStart} กก.) และเป้าหมาย (${newTarget} กก.) ของ ${targetTeacher.displayName} แล้ว`
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `teachers/${targetTeacher.uid}`);
     } finally {
-      setSavingStartKg(false);
+      setSavingTeacherWeights(false);
     }
   };
 
@@ -338,12 +392,14 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
       batch.set(settingsRef, {
         schoolName: 'โรงเรียนบ้านป่าเสร้า',
         directorName: 'ผอ.กฤษดาพร นทีนันทน์',
-        campaignTitle: 'PS PaySlim (ผอมปั๊บ รับเงินเพิ่ม)',
+        campaignTitle: 'PS Slim (ผอมปั๊บ รับรางวัล)',
         currentWeek: wk,
         announcement: sanitizeStr(settings.announcement, 400),
-        rewardFirstPct: Number(clampNum(settings.rewardFirstPct, 0, 20).toFixed(2)),
-        rewardSecondPct: Number(clampNum(settings.rewardSecondPct, 0, 20).toFixed(2)),
-        rewardThirdPct: Number(clampNum(settings.rewardThirdPct, 0, 20).toFixed(2)),
+        rewardFirstPct: 0,
+        rewardSecondPct: 0,
+        rewardThirdPct: 0,
+        isFinalized: Boolean(settings.isFinalized),
+        finalizedAtLabel: sanitizeStr(settings.finalizedAtLabel || '', 80),
         updatedAt: serverTimestamp(),
       });
 
@@ -493,7 +549,35 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
         </button>
       </div>
 
-      {/* Director Weigh-in Schedule Manager */}
+      {/* Clear 4-Job Section Switcher (Zero Duplication, Easy to Scan) */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white border border-[#E9E4EE] rounded-2xl">
+        {[
+          { id: 'all' as const, label: 'แสดงทุกงาน' },
+          { id: 'rounds' as const, label: `1. วันชั่ง (${rounds.length})` },
+          { id: 'pending' as const, label: `2. รอยืนยัน (${pendingLogs.length})` },
+          { id: 'teachers' as const, label: `3. ตั้งต้น & เป้าหมาย (${teachers.length})` },
+          { id: 'awards' as const, label: '4. สรุปลำดับ 1–3' },
+        ].map((tab) => {
+          const active = sectionView === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSectionView(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[38px] cursor-pointer ${
+                active
+                  ? 'bg-[#1E1B2E] text-white'
+                  : 'text-[#5E5873] hover:bg-[#F8F5FA] hover:text-[#1E1B2E]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 1. Director Weigh-in Schedule Manager */}
+      {(sectionView === 'all' || sectionView === 'rounds') && (
       <section className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-start gap-3">
@@ -736,8 +820,10 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
           </div>
         )}
       </section>
+      )}
 
-      {/* Pending Weight Approvals */}
+      {/* 2. Pending Weight Approvals */}
+      {(sectionView === 'all' || sectionView === 'pending') && (
       <section className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -846,18 +932,38 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
           </div>
         )}
       </section>
+      )}
 
-      {/* All Registered Teachers & Starting Weights Table */}
+      {/* 3. Unified Teachers Table: Edit Starting Weight & Target Weight Inline (No Duplicate Forms) */}
+      {(sectionView === 'all' || sectionView === 'teachers') && (
       <section className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
-              รายชื่อคุณครูและน้ำหนักตั้งต้นทั้งหมด ({teachers.length} ท่าน)
-            </h3>
-            <p className="text-xs text-[#6B647E]">
-              ข้อมูลน้ำหนักตั้งต้นและผลล่าสุดของคุณครูทุกคนที่ลงทะเบียนเข้าร่วมโครงการ
-            </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#F1EDFF] text-[#51389A] flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
+                รายชื่อคุณครู: แก้ไขน้ำหนักตั้งต้น & เป้าหมาย ({teachers.length} ท่าน)
+              </h3>
+              <p className="text-xs text-[#6B647E]">
+                ดูข้อมูลทุกคนและกดแก้ไข "น้ำหนักตั้งต้น" หรือ "น้ำหนักเป้าหมาย" ได้ทันทีในแถวเดียว ระบบจะคำนวณผลลดสะสมใหม่ให้อัตโนมัติ
+              </p>
+            </div>
           </div>
+
+          {teachers.length > 0 && (
+            <div className="relative shrink-0">
+              <Search className="w-3.5 h-3.5 text-[#7E7691] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={teacherSearch}
+                onChange={(e) => setTeacherSearch(e.target.value)}
+                placeholder="ค้นหาชื่อครู..."
+                className="pl-8 pr-3 py-2 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-xs min-h-[38px] w-full sm:w-52 focus:outline-none focus:ring-2 focus:ring-[#51389A]"
+              />
+            </div>
+          )}
         </div>
 
         {teachers.length === 0 ? (
@@ -867,210 +973,268 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
               หากคุณกดเข้าหน้าผู้อำนวยการโดยตรงโดยยังไม่ได้ลงทะเบียนเป็นคุณครู ให้กดปุ่ม "ลงทะเบียนเข้าร่วมเป็นคุณครู" ด้านบนเพื่อกรอกน้ำหนักตั้งต้นของคุณ หรือรอคุณครูท่านอื่นล็อกอินสร้างโปรไฟล์ครับ
             </p>
           </div>
+        ) : filteredTeachers.length === 0 ? (
+          <div className="p-6 text-center rounded-2xl bg-[#FBF9F7] text-xs text-[#6B647E]">
+            ไม่พบรายชื่อคุณครูที่ค้นหา
+          </div>
         ) : (
           <div className="divide-y divide-[#F0ECF5]">
-            {teachers.map((t) => (
-              <div
-                key={t.uid}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <AvatarCharacter config={t.avatarConfig} size={42} level={t.level} />
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#1E1B2E] truncate">
-                      {t.displayName} ({t.nickname})
-                    </div>
-                    <div className="text-xs text-[#6B647E] truncate">{t.department}</div>
-                  </div>
-                </div>
+            {filteredTeachers.map((t) => {
+              const isEditingThis = editingTeacherUid === t.uid;
 
-                <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-mono tabular-nums shrink-0">
-                  <div>
-                    <span className="text-[#6B647E] font-sans">ตั้งต้น: </span>
-                    <strong className="text-[#1E1B2E]">{t.startingWeight} กก.</strong>
+              return (
+                <div key={t.uid} className="py-3.5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AvatarCharacter config={t.avatarConfig} size={42} level={t.level} />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#1E1B2E] truncate">
+                          {t.displayName} ({t.nickname})
+                        </div>
+                        <div className="text-xs text-[#6B647E] truncate">{t.department}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-mono tabular-nums shrink-0">
+                      <div>
+                        <span className="text-[#6B647E] font-sans">ตั้งต้น: </span>
+                        <strong className="text-[#1E1B2E]">{t.startingWeight} กก.</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#6B647E] font-sans">ปัจจุบัน: </span>
+                        <strong className="text-[#14967F]">{t.currentWeight} กก.</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#6B647E] font-sans">เป้าหมาย: </span>
+                        <strong className="text-[#51389A]">{t.targetWeight} กก.</strong>
+                      </div>
+                      {!isEditingThis && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTeacherUid(t.uid);
+                            setEditStartKg(String(t.startingWeight));
+                            setEditTargetKg(String(t.targetWeight));
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F1EDFF] hover:bg-[#E4DCFC] text-[#51389A] font-sans font-semibold text-xs min-h-[38px] cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>แก้ตั้งต้น / เป้าหมาย</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[#6B647E] font-sans">ปัจจุบัน: </span>
-                    <strong className="text-[#14967F]">{t.currentWeight} กก.</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#6B647E] font-sans">เป้าหมาย: </span>
-                    <strong className="text-[#51389A]">{t.targetWeight} กก.</strong>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditTeacherId(t.uid);
-                      setEditStartKg(String(t.startingWeight));
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-[#F1EDFF] hover:bg-[#E4DCFC] text-[#51389A] font-sans font-semibold text-xs min-h-[36px]"
-                  >
-                    แก้ตั้งต้น
-                  </button>
+
+                  {isEditingThis && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleSaveTeacherWeights(t);
+                      }}
+                      className="p-3.5 rounded-2xl bg-[#F8F5FA] border border-[#E2DCEB] flex flex-col sm:flex-row sm:items-end gap-3"
+                    >
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
+                          น้ำหนักตั้งต้นใหม่ (กก.)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={30}
+                          max={250}
+                          required
+                          value={editStartKg}
+                          onChange={(e) => setEditStartKg(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-[#DFD8E8] text-sm font-mono font-bold tabular-nums"
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
+                          น้ำหนักเป้าหมายใหม่ (กก.)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={30}
+                          max={250}
+                          required
+                          value={editTargetKg}
+                          onChange={(e) => setEditTargetKg(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-[#DFD8E8] text-sm font-mono font-bold tabular-nums"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="submit"
+                          disabled={savingTeacherWeights}
+                          className="px-4 py-2 rounded-xl bg-[#51389A] hover:bg-[#3F2980] disabled:opacity-50 text-white text-xs font-semibold min-h-[40px] cursor-pointer"
+                        >
+                          {savingTeacherWeights ? 'กำลังบันทึก...' : 'บันทึกค่าใหม่'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTeacherUid(null)}
+                          className="px-3.5 py-2 rounded-xl bg-white border border-[#DFD8E8] text-xs font-semibold text-[#6B647E] min-h-[40px]"
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
+      )}
 
-      {/* Campaign & Salary Bonus Config + Starting Weight Correction */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <form
-          onSubmit={handleSaveSettings}
-          className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-[#D99B26]" />
-            <h3 className="text-base font-bold text-[#1E1B2E]">
-              ตั้งค่าสัปดาห์ & รางวัลเงินเดือนจากท่าน ผอ.
-            </h3>
+      {/* 4. Top 1, 2, 3 Award Summary & Director Finalize + Announcement */}
+      {(sectionView === 'all' || sectionView === 'awards') && (
+      <section className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#FEF6DF] text-[#8F6008] flex items-center justify-center shrink-0">
+            <Award className="w-5 h-5" />
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-                สัปดาห์ปัจจุบัน
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={52}
-                value={currentWeek}
-                onChange={(e) => setCurrentWeek(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-sm font-mono tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-                อันดับ 1 (+% เงินเดือน)
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min={0}
-                max={20}
-                value={reward1}
-                onChange={(e) => setReward1(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#FEF6DF] border border-[#EFE2B8] text-sm font-mono tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-                อันดับ 2 (+% เงินเดือน)
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min={0}
-                max={20}
-                value={reward2}
-                onChange={(e) => setReward2(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-sm font-mono tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-                อันดับ 3 (+% เงินเดือน)
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min={0}
-                max={20}
-                value={reward3}
-                onChange={(e) => setReward3(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#FFF0EB] border border-[#F7C5B8] text-sm font-mono tabular-nums"
-              />
-            </div>
-          </div>
-
           <div>
-            <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-              สารจากท่านผู้อำนวยการ
-            </label>
-            <textarea
-              rows={3}
-              maxLength={400}
-              value={announcement}
-              onChange={(e) => setAnnouncement(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-xs leading-relaxed"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={savingSettings}
-            className="px-5 py-2.5 rounded-xl bg-[#1E1B2E] hover:bg-[#332E4D] disabled:opacity-50 text-white text-xs font-semibold min-h-[42px]"
-          >
-            {savingSettings ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าการแข่งขัน'}
-          </button>
-        </form>
-
-        <form
-          onSubmit={handleAdjustStartingWeight}
-          className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-[#51389A]" />
-            <h3 className="text-base font-bold text-[#1E1B2E]">
-              แก้ไขน้ำหนักตั้งต้นของคุณครู (กรณีกรอกผิด)
+            <h3 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
+              ดูลำดับครู อันดับ 1, 2, 3 & กดสรุปผลรับรางวัล
             </h3>
+            <p className="text-xs text-[#6B647E]">
+              พิจารณาจากครูที่ลดน้ำหนักได้เยอะที่สุด ดีที่สุด และชั่งต่อเนื่องสม่ำเสมอตั้งแต่สัปดาห์แรกจนถึงสัปดาห์สุดท้าย
+            </p>
           </div>
-          <p className="text-xs text-[#6B647E]">
-            ปรับแก้น้ำหนักวันเริ่มต้นของการแข่งขัน และคำนวณผลลดน้ำหนักสะสมของครูท่านนั้นใหม่โดยอัตโนมัติ
-          </p>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-                เลือกคุณครู
-              </label>
-              <select
-                required
-                value={editTeacherId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setEditTeacherId(id);
-                  const found = teachers.find((t) => t.uid === id);
-                  if (found) setEditStartKg(String(found.startingWeight));
-                }}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-xs"
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {sortTeachersForAward(teachers).slice(0, 3).length === 0 ? (
+            <div className="md:col-span-3 p-4 rounded-2xl bg-[#FBF9F7] border border-dashed border-[#DFD8E8] text-xs text-[#6B647E] text-center">
+              ยังไม่มีข้อมูลคณะครูสำหรับจัดอันดับรางวัล
+            </div>
+          ) : (
+            sortTeachersForAward(teachers)
+              .slice(0, 3)
+              .map((t, idx) => {
+                const rank = idx + 1;
+                const awardName =
+                  rank === 1
+                    ? 'อันดับ 1 · รางวัลชนะเลิศ'
+                    : rank === 2
+                      ? 'อันดับ 2 · รางวัลรองชนะเลิศ'
+                      : 'อันดับ 3 · รางวัลรองชนะเลิศ';
+                const tone =
+                  rank === 1
+                    ? 'bg-[#FEF6DF] border-[#EED99B]'
+                    : rank === 2
+                      ? 'bg-[#F1EDFF] border-[#DBD2FA]'
+                      : 'bg-[#FFF0EB] border-[#F6C8BB]';
+
+                return (
+                  <div
+                    key={`award-${t.uid}`}
+                    className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${tone}`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AvatarCharacter
+                        config={t.avatarConfig}
+                        size={46}
+                        level={t.level}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-[#4B4460]">
+                          {awardName}
+                        </div>
+                        <div className="text-sm font-bold text-[#1E1B2E] truncate">
+                          {t.displayName} ({t.nickname})
+                        </div>
+                        <div className="text-[11px] text-[#5E5873] font-mono tabular-nums">
+                          {t.startingWeight} → {t.currentWeight} กก. · ชั่ง {t.approvedWeeksCount}
+                          {rounds.length > 0 ? `/${rounds.length}` : ''} รอบ
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono tabular-nums">
+                      <div className="text-sm font-bold text-[#0F6A4B]">
+                        {t.totalLostPercent >= 0
+                          ? `-${t.totalLostPercent.toFixed(1)}%`
+                          : `+${Math.abs(t.totalLostPercent).toFixed(1)}%`}
+                      </div>
+                      <div className="text-[11px] font-semibold text-[#4B4460]">
+                        {t.totalLostKg >= 0
+                          ? `-${t.totalLostKg} กก.`
+                          : `+${Math.abs(t.totalLostKg)} กก.`}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-3 border-t border-[#F0ECF5] items-start">
+          {/* Finalize Campaign Action */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-bold text-[#1E1B2E]">
+              สรุปผลเมื่อสิ้นสุดโครงการ
+            </div>
+            {settings.isFinalized ? (
+              <div className="p-3.5 rounded-2xl bg-[#E6F7F0] border border-[#BDE9D8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-[#0D5C4E]">
+                  <div className="font-bold">
+                    สรุปผลและประกาศรางวัลอันดับ 1–3 แล้ว
+                  </div>
+                  <div>
+                    ประกาศเมื่อ: {settings.finalizedAtLabel || 'อย่างเป็นทางการ'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={finalizing}
+                  onClick={() => handleToggleFinalize(false)}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-[#BDE9D8] text-xs font-semibold text-[#0D5C4E] hover:bg-[#F4FBF8] min-h-[38px] shrink-0"
+                >
+                  {finalizing ? 'กำลังอัปเดต...' : 'ยกเลิกสรุปผล (แข่งต่อ)'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={finalizing || teachers.length === 0}
+                onClick={() => handleToggleFinalize(true)}
+                className="w-full min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#D99B26] hover:bg-[#C28619] disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
               >
-                <option value="">-- เลือกคุณครู --</option>
-                {teachers.map((t) => (
-                  <option key={t.uid} value={t.uid}>
-                    {t.displayName} (ตั้งต้น {t.startingWeight} กก.)
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4B4460] mb-1">
-                น้ำหนักตั้งต้นใหม่ (กก.)
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min={30}
-                max={250}
-                required
-                value={editStartKg}
-                onChange={(e) => setEditStartKg(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-sm font-mono tabular-nums"
-              />
-            </div>
+                {finalizing
+                  ? 'กำลังสรุปผล...'
+                  : 'ผอ. กดสรุปผลโครงการ & ประกาศผู้ได้รับรางวัลอันดับ 1, 2, 3'}
+              </button>
+            )}
           </div>
 
-          <button
-            type="submit"
-            disabled={savingStartKg || !editTeacherId}
-            className="px-5 py-2.5 rounded-xl bg-[#51389A] hover:bg-[#3F2980] disabled:opacity-50 text-white text-xs font-semibold min-h-[42px]"
-          >
-            {savingStartKg ? 'กำลังอัปเดต...' : 'บันทึกน้ำหนักตั้งต้นใหม่'}
-          </button>
-        </form>
-      </div>
+          {/* Announcement Editor */}
+          <form onSubmit={handleSaveSettings} className="space-y-2">
+            <label className="block text-xs font-bold text-[#1E1B2E]">
+              สารจากท่านผู้อำนวยการ (แสดงบนหน้าแรก)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={announcement}
+                onChange={(e) => setAnnouncement(e.target.value)}
+                className="flex-1 px-3.5 py-2 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-xs leading-relaxed"
+              />
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="px-4 py-2 rounded-xl bg-[#1E1B2E] hover:bg-[#332E4D] disabled:opacity-50 text-white text-xs font-semibold min-h-[42px] shrink-0 self-end sm:self-stretch"
+              >
+                {savingSettings ? 'กำลังบันทึก...' : 'บันทึกประกาศ'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+      )}
     </div>
   );
 };

@@ -41,6 +41,7 @@ import {
   sanitizeStr,
   SCHOOL_LOGO_PATH,
   sha256Hex,
+  sortTeachersForAward,
   type AvatarConfig,
   type ChallengeSettings,
   type TeacherPrivate,
@@ -63,7 +64,7 @@ import { WeightLogModal } from './components/WeightLogModal';
 type TabKey = 'overview' | 'mylog' | 'profile' | 'director';
 type SortKey = 'percent' | 'kg' | 'xp';
 
-function PaySlimApp() {
+function PsSlimApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -281,15 +282,23 @@ function PaySlimApp() {
   }, [myProfile, chartTeacherId]);
 
   // Derived leaderboard & school KPIs
+  const awardRankedTeachers = useMemo(
+    () => sortTeachersForAward(teachers),
+    [teachers]
+  );
+
   const rankedTeachers = useMemo(() => {
+    if (sortBy === 'percent') return awardRankedTeachers;
     const arr = [...teachers];
     arr.sort((a, b) => {
-      if (sortBy === 'percent') return b.totalLostPercent - a.totalLostPercent;
-      if (sortBy === 'kg') return b.totalLostKg - a.totalLostKg;
+      if (sortBy === 'kg') {
+        if (b.totalLostKg !== a.totalLostKg) return b.totalLostKg - a.totalLostKg;
+        return b.approvedWeeksCount - a.approvedWeeksCount;
+      }
       return b.xp - a.xp;
     });
     return arr;
-  }, [teachers, sortBy]);
+  }, [teachers, awardRankedTeachers, sortBy]);
 
   const filteredLeaderboard = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -316,22 +325,14 @@ function PaySlimApp() {
 
   const myRank = useMemo(() => {
     if (!myProfile) return 0;
-    const byPct = [...teachers].sort(
-      (a, b) => b.totalLostPercent - a.totalLostPercent
-    );
-    const idx = byPct.findIndex((t) => t.uid === myProfile.uid);
+    const idx = awardRankedTeachers.findIndex((t) => t.uid === myProfile.uid);
     return idx >= 0 ? idx + 1 : 0;
-  }, [teachers, myProfile]);
+  }, [awardRankedTeachers, myProfile]);
 
-  const topLeader = useMemo(() => {
-    if (teachers.length === 0) return null;
-    return [...teachers].sort((a, b) => {
-      if (b.totalLostPercent !== a.totalLostPercent) {
-        return b.totalLostPercent - a.totalLostPercent;
-      }
-      return b.totalLostKg - a.totalLostKg;
-    })[0];
-  }, [teachers]);
+  const topLeader = useMemo(
+    () => (awardRankedTeachers.length > 0 ? awardRankedTeachers[0] : null),
+    [awardRankedTeachers]
+  );
 
   const maxPositiveLostPct = useMemo(() => {
     const maxVal = teachers.reduce(
@@ -422,7 +423,7 @@ function PaySlimApp() {
             className="w-16 h-16 rounded-2xl mx-auto object-cover border border-[#E9E4EE]"
           />
           <p className="text-sm font-semibold text-[#4B4460]">
-            กำลังเชื่อมต่อ PS PaySlim โรงเรียนบ้านป่าเสร้า...
+            กำลังเชื่อมต่อ PS Slim โรงเรียนบ้านป่าเสร้า...
           </p>
         </div>
       </div>
@@ -482,7 +483,7 @@ function PaySlimApp() {
                 className="w-8 h-8 rounded-lg object-cover border border-[#E9E4EE]"
               />
               <span className="font-display text-base font-bold text-[#1E1B2E]">
-                PS PaySlim — โหมดผู้อำนวยการ
+                PS Slim — โหมดผู้อำนวยการ
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -525,7 +526,7 @@ function PaySlimApp() {
     return (
       <OnboardingWizard
         user={user}
-        onComplete={() => notify('ยินดีต้อนรับสู่ PS PaySlim โรงเรียนบ้านป่าเสร้า!')}
+        onComplete={() => notify('ยินดีต้อนรับสู่ PS Slim (ผอมปั๊บ รับรางวัล) โรงเรียนบ้านป่าเสร้า!')}
         onDirectorEntry={() => setDirectorEntryRequested(true)}
       />
     );
@@ -571,11 +572,11 @@ function PaySlimApp() {
     },
   ];
 
-  const getSalaryBonusForRank = (rank: number) => {
-    if (rank === 1) return settings.rewardFirstPct;
-    if (rank === 2) return settings.rewardSecondPct;
-    if (rank === 3) return settings.rewardThirdPct;
-    return 0;
+  const getAwardLabelForRank = (rank: number) => {
+    if (rank === 1) return 'รางวัลชนะเลิศ อันดับ 1';
+    if (rank === 2) return 'รางวัลรองชนะเลิศ อันดับ 2';
+    if (rank === 3) return 'รางวัลรองชนะเลิศ อันดับ 3';
+    return '';
   };
 
   return (
@@ -619,7 +620,7 @@ function PaySlimApp() {
               className="w-8 h-8 rounded-lg object-cover border border-[#E9E4EE]"
             />
             <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[#1E1B2E]">
-              PS PaySlim
+              PS Slim
             </span>
           </button>
 
@@ -734,10 +735,14 @@ function PaySlimApp() {
                   </div>
                 </div>
                 <div className="bg-white/85 rounded-2xl px-4 py-3 border border-white">
-                  <div className="text-[11px] text-[#6B647E]">รางวัลอันดับ 1 จาก ผอ.</div>
-                  <div className="text-xl sm:text-2xl font-bold font-mono text-[#B84225] tabular-nums mt-0.5">
-                    +{settings.rewardFirstPct}%{' '}
-                    <span className="text-xs font-sans font-medium">เงินเดือน</span>
+                  <div className="text-[11px] text-[#6B647E]">เกณฑ์รับรางวัลจาก ผอ.</div>
+                  <div className="text-lg sm:text-xl font-bold text-[#B84225] mt-0.5">
+                    {settings.isFinalized ? 'ประกาศผลรางวัลแล้ว!' : 'อันดับ 1, 2, 3'}
+                  </div>
+                  <div className="text-[11px] text-[#5E5873] font-medium mt-0.5">
+                    {settings.isFinalized
+                      ? settings.finalizedAtLabel || 'ผอ. กดสรุปผลแล้ว'
+                      : 'ลดเยอะและต่อเนื่องสม่ำเสมอ'}
                   </div>
                 </div>
                 <div className="bg-white/85 rounded-2xl px-4 py-3 border border-white">
@@ -766,6 +771,60 @@ function PaySlimApp() {
               </div>
             </section>
 
+            {/* Official Finalized Award Announcement (visible once Director clicks finalize) */}
+            {settings.isFinalized && awardRankedTeachers.length > 0 && (
+              <section className="bg-gradient-to-r from-[#FEF6DF] via-[#FFF9EC] to-[#FFF0EB] border-2 border-[#E7C66C] rounded-3xl p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-2xl bg-[#D99B26] text-white flex items-center justify-center shrink-0">
+                      <Award className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
+                        ประกาศผลผู้ได้รับรางวัลโครงการ PS Slim (ผอมปั๊บ รับรางวัล)
+                      </h2>
+                      <p className="text-xs text-[#6B5416]">
+                        สรุปผลอย่างเป็นทางการโดย {settings.directorName} · {settings.finalizedAtLabel}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  {awardRankedTeachers.slice(0, 3).map((t, idx) => {
+                    const rank = idx + 1;
+                    return (
+                      <div
+                        key={`final-winner-${t.uid}`}
+                        className="bg-white/95 border border-[#EFE2B8] rounded-2xl p-4 flex items-center gap-3.5"
+                      >
+                        <AvatarCharacter
+                          config={t.avatarConfig}
+                          size={54}
+                          level={t.level}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold text-[#8F6008]">
+                            {getAwardLabelForRank(rank)}
+                          </div>
+                          <div className="text-sm font-bold text-[#1E1B2E] truncate">
+                            {t.displayName} {t.uid === myProfile.uid ? '(คุณ!)' : ''}
+                          </div>
+                          <div className="text-xs font-mono font-bold text-[#0F6A4B] tabular-nums mt-0.5">
+                            -{t.totalLostPercent.toFixed(1)}% ({t.totalLostKg >= 0 ? `-${t.totalLostKg}` : `+${Math.abs(t.totalLostKg)}`} กก.)
+                          </div>
+                          <div className="text-[11px] text-[#5E5873]">
+                            ชั่งต่อเนื่อง {t.approvedWeeksCount}
+                            {rounds.length > 0 ? `/${rounds.length}` : ''} สัปดาห์
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Daily Weight Reminder Banner */}
             <ReminderBanner
               teacher={myProfile}
@@ -787,7 +846,7 @@ function PaySlimApp() {
                       ภาพรวมการลดน้ำหนักทุกคน (รวมตัวคุณเอง)
                     </h2>
                     <p className="text-xs text-[#6B647E]">
-                      เปรียบเทียบผลลัพธ์ของคณะครูทุกท่านตั้งแต่หน้าแรก — เห็นชัดว่าใครลดได้เท่าไหร่และใครนำเป็นอันดับ 1
+                      เปรียบเทียบผลลัพธ์และความสม่ำเสมอตั้งแต่สัปดาห์แรกจนถึงสัปดาห์สุดท้าย — อันดับ 1, 2, 3 รับรางวัลเมื่อ ผอ. กดสรุปผล
                     </p>
                   </div>
                   <span className="text-xs font-semibold text-[#14967F] shrink-0">
@@ -807,14 +866,15 @@ function PaySlimApp() {
                         />
                         <div className="min-w-0">
                           <div className="text-[11px] font-bold text-[#8F6008]">
-                            ผู้นำลดได้เยอะที่สุด (#1) · รางวัล +{settings.rewardFirstPct}% เงินเดือน
+                            ผู้นำอันดับ #1 · ลดได้ดีที่สุดและต่อเนื่องสม่ำเสมอ
                           </div>
                           <div className="text-sm sm:text-base font-bold text-[#1E1B2E] truncate">
                             {topLeader.displayName}
                             {topLeader.uid === myProfile.uid ? ' (คุณ!)' : ''}
                           </div>
                           <div className="text-xs text-[#5E5873] font-mono tabular-nums">
-                            {topLeader.startingWeight} → {topLeader.currentWeight} กก.
+                            {topLeader.startingWeight} → {topLeader.currentWeight} กก. · ชั่ง {topLeader.approvedWeeksCount}
+                            {rounds.length > 0 ? `/${rounds.length}` : ''} รอบ
                           </div>
                         </div>
                       </div>
@@ -944,21 +1004,21 @@ function PaySlimApp() {
             )}
 
             {/* Top 3 Podium Spotlight */}
-            {rankedTeachers.length > 0 && (
+            {awardRankedTeachers.length > 0 && (
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
-                    ทำเนียบผู้นำ 3 อันดับแรก (ลุ้นรับ % เงินเดือนพิเศษ)
+                    ทำเนียบผู้นำ 3 อันดับแรก (ลดต่อเนื่องสม่ำเสมอ ลุ้นรับรางวัลจาก ผอ.)
                   </h2>
                   <span className="text-xs text-[#6B647E]">
-                    อัปเดตเรียลไทม์หลัง ผอ. ยืนยัน
+                    {settings.isFinalized ? 'สรุปผลอย่างเป็นทางการแล้ว' : 'อัปเดตเรียลไทม์หลัง ผอ. ยืนยัน'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {rankedTeachers.slice(0, 3).map((t, idx) => {
+                  {awardRankedTeachers.slice(0, 3).map((t, idx) => {
                     const rank = idx + 1;
-                    const bonusPct = getSalaryBonusForRank(rank);
+                    const awardTitle = getAwardLabelForRank(rank);
                     const isMe = t.uid === myProfile.uid;
                     const cardTone =
                       rank === 1
@@ -983,13 +1043,14 @@ function PaySlimApp() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold text-[#4B4460]">
-                            อันดับ #{rank} · รางวัล +{bonusPct}% เงินเดือน
+                            {awardTitle}
                           </div>
                           <div className="text-base font-bold text-[#1E1B2E] truncate mt-0.5">
                             {t.displayName} {isMe ? '(คุณ)' : ''}
                           </div>
                           <div className="text-xs text-[#6B647E] truncate">
-                            {t.department}
+                            {t.department} · ชั่งต่อเนื่อง {t.approvedWeeksCount}
+                            {rounds.length > 0 ? `/${rounds.length}` : ''} รอบ
                           </div>
                           <div className="flex items-center gap-3 mt-1.5 font-mono text-sm font-bold tabular-nums">
                             <span className="text-[#0F6A4B]">
@@ -1645,7 +1706,7 @@ function PaySlimApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <PaySlimApp />
+      <PsSlimApp />
     </ErrorBoundary>
   );
 }

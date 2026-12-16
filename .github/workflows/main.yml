@@ -1,4 +1,4 @@
-name: PS PaySlim CI & Deploy to GitHub Pages
+name: PS Slim CI & Deploy to GitHub Pages
 
 on:
   push:

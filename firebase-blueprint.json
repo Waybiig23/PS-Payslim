@@ -300,6 +300,13 @@
         "rewardThirdPct": {
           "type": "number"
         },
+        "isFinalized": {
+          "type": "boolean"
+        },
+        "finalizedAtLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -314,6 +321,8 @@
         "rewardFirstPct",
         "rewardSecondPct",
         "rewardThirdPct",
+        "isFinalized",
+        "finalizedAtLabel",
         "updatedAt"
       ]
     },

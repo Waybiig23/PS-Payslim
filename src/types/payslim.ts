@@ -93,6 +93,8 @@ export interface ChallengeSettings {
   rewardFirstPct: number;
   rewardSecondPct: number;
   rewardThirdPct: number;
+  isFinalized?: boolean;
+  finalizedAtLabel?: string;
   updatedAt?: Timestamp;
 }
 
@@ -110,13 +112,15 @@ export interface WeighInRound {
 export const DEFAULT_CHALLENGE_SETTINGS: Omit<ChallengeSettings, 'updatedAt'> = {
   schoolName: 'โรงเรียนบ้านป่าเสร้า',
   directorName: 'ผอ.กฤษดาพร นทีนันทน์',
-  campaignTitle: 'PS PaySlim (ผอมปั๊บ รับเงินเพิ่ม)',
+  campaignTitle: 'PS Slim (ผอมปั๊บ รับรางวัล)',
   currentWeek: 1,
   announcement:
-    'ขอเชิญคณะครูโรงเรียนบ้านป่าเสร้าร่วมดูแลสุขภาพ ชั่งน้ำหนักรายสัปดาห์ เพื่อชิงรางวัลพิเศษเพิ่มเปอร์เซ็นต์เงินเดือนจากท่าน ผอ.กฤษดาพร นทีนันทน์',
-  rewardFirstPct: 3.0,
-  rewardSecondPct: 2.0,
-  rewardThirdPct: 1.0,
+    'ขอเชิญคณะครูโรงเรียนบ้านป่าเสร้าร่วมดูแลสุขภาพ ชั่งน้ำหนักอย่างต่อเนื่องสม่ำเสมอตั้งแต่สัปดาห์แรกจนถึงสัปดาห์สุดท้าย ผู้ที่ลดน้ำหนักได้ดีที่สุดและต่อเนื่องที่สุด อันดับ 1–3 จะได้รับรางวัลจากท่าน ผอ.กฤษดาพร นทีนันทน์',
+  rewardFirstPct: 0,
+  rewardSecondPct: 0,
+  rewardThirdPct: 0,
+  isFinalized: false,
+  finalizedAtLabel: '',
 };
 
 export const DEFAULT_AVATAR_CONFIG: AvatarConfig = {
@@ -229,7 +233,7 @@ export function calculateLevelFromXp(xp: number): {
     'ไอดอลสุขภาพดี',
     'ยอดครูฟิตแอนด์เฟิร์ม',
     'แชมป์เปี้ยนสุขภาพ',
-    'ตำนานผอมปั๊บ รับเงินเพิ่ม',
+    'ตำนานผอมปั๊บ รับรางวัล',
   ];
   const title = titles[Math.min(level - 1, titles.length - 1)];
 
@@ -350,4 +354,24 @@ export function formatThaiDate(isoDate: string): string {
   const monthName = THAI_MONTHS_SHORT[m - 1] ?? mStr;
   const buddhistYear = y + 543;
   return `${dayName} ${d} ${monthName} ${buddhistYear}`;
+}
+
+/**
+ * Ranks teachers by highest percentage lost first, then consistency across weeks
+ * (approvedWeeksCount), then absolute kg lost — rewarding teachers who lose the
+ * most weight steadily from Week 1 through the final week.
+ */
+export function sortTeachersForAward(teachers: TeacherProfile[]): TeacherProfile[] {
+  return [...teachers].sort((a, b) => {
+    if (b.totalLostPercent !== a.totalLostPercent) {
+      return b.totalLostPercent - a.totalLostPercent;
+    }
+    if (b.approvedWeeksCount !== a.approvedWeeksCount) {
+      return b.approvedWeeksCount - a.approvedWeeksCount;
+    }
+    if (b.totalLostKg !== a.totalLostKg) {
+      return b.totalLostKg - a.totalLostKg;
+    }
+    return b.xp - a.xp;
+  });
 }

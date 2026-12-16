@@ -145,11 +145,13 @@ service cloud.firestore {
     function isValidChallengeSettings(data) {
       return data.keys().hasAll([
         'schoolName', 'directorName', 'campaignTitle', 'currentWeek',
-        'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct', 'updatedAt'
+        'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct',
+        'isFinalized', 'finalizedAtLabel', 'updatedAt'
       ])
       && data.keys().hasOnly([
         'schoolName', 'directorName', 'campaignTitle', 'currentWeek',
-        'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct', 'updatedAt'
+        'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct',
+        'isFinalized', 'finalizedAtLabel', 'updatedAt'
       ])
       && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 100
       && data.directorName is string && data.directorName.size() >= 1 && data.directorName.size() <= 100
@@ -159,6 +161,8 @@ service cloud.firestore {
       && data.rewardFirstPct is number && data.rewardFirstPct >= 0 && data.rewardFirstPct <= 20
       && data.rewardSecondPct is number && data.rewardSecondPct >= 0 && data.rewardSecondPct <= 20
       && data.rewardThirdPct is number && data.rewardThirdPct >= 0 && data.rewardThirdPct <= 20
+      && data.isFinalized is bool
+      && data.finalizedAtLabel is string && data.finalizedAtLabel.size() <= 80
       && data.updatedAt is timestamp;
     }
 
@@ -394,7 +398,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'schoolName', 'directorName', 'campaignTitle', 'currentWeek',
-          'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct', 'updatedAt'
+          'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct',
+          'isFinalized', 'finalizedAtLabel', 'updatedAt'
         ]);
 
       allow delete: if false;

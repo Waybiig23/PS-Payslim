@@ -111,9 +111,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authError, onDirectorE
             <div>
               <div className="text-xs font-semibold text-[#5E5873]">โรงเรียนบ้านป่าเสร้า</div>
               <h1 className="text-xl sm:text-2xl font-bold text-[#1E1B2E] leading-tight">
-                PS PaySlim
+                PS Slim
               </h1>
-              <div className="text-xs font-semibold text-[#B84225]">ผอมปั๊บ รับเงินเพิ่ม</div>
+              <div className="text-xs font-semibold text-[#B84225]">ผอมปั๊บ รับรางวัล</div>
             </div>
           </div>
 
@@ -121,12 +121,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authError, onDirectorE
             <h2 className="text-2xl sm:text-3xl font-bold text-[#1E1B2E] leading-snug">
               สุขภาพดีทั้งคณะครู
               <br />
-              ลดน้ำหนักพิชิตรางวัลพิเศษ
+              ลดอย่างต่อเนื่อง พิชิตรางวัล
             </h2>
             <p className="text-sm text-[#4B4460] leading-relaxed">
               โครงการส่งเสริมสุขภาพตามนโยบายของ{' '}
               <strong className="text-[#1E1B2E]">ท่าน ผอ.กฤษดาพร นทีนันทน์</strong>{' '}
-              ชั่งน้ำหนักรายสัปดาห์ สะสมเลเวลตัวละคร และลุ้นรับรางวัลพิเศษเปอร์เซ็นต์เงินเดือนที่เพิ่มขึ้นสำหรับผู้ที่ลดน้ำหนักได้มากที่สุด
+              ชั่งน้ำหนักอย่างต่อเนื่องสม่ำเสมอตั้งแต่สัปดาห์แรกจนถึงสัปดาห์สุดท้าย ผู้ที่ลดน้ำหนักได้เยอะที่สุดและดีที่สุด อันดับ 1, 2, 3 รับรางวัลเมื่อ ผอ. กดสรุปผล
             </p>
           </div>
 
@@ -571,7 +571,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             />
             <div>
               <h1 className="text-lg sm:text-xl font-bold text-[#1E1B2E]">
-                ลงทะเบียนเข้าร่วม PS PaySlim
+                ลงทะเบียนเข้าร่วม PS Slim
               </h1>
               <p className="text-xs text-[#6B647E]">
                 บัญชี Gmail: {user.email} · วันที่เริ่ม {getTodayIsoDate()}
