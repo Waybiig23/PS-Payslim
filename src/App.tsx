@@ -90,6 +90,7 @@ function PaySlimApp() {
   const [directorUnlocked, setDirectorUnlocked] = useState(false);
   const [directorEntryRequested, setDirectorEntryRequested] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Profile edit state
   const [editName, setEditName] = useState('');
@@ -172,13 +173,23 @@ function PaySlimApp() {
     );
 
     const unsubTeachers = onSnapshot(
-      query(collection(db, 'teachers'), limit(120)),
+      query(
+        collection(db, 'teachers'),
+        where('startingWeight', '>=', 30),
+        limit(120)
+      ),
       (snap) => {
         const list: TeacherProfile[] = [];
         snap.forEach((d) => list.push(d.data() as TeacherProfile));
         setTeachers(list);
+        setSyncError(null);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'teachers')
+      (err) => {
+        setSyncError(
+          err instanceof Error ? err.message : 'ไม่สามารถซิงค์รายชื่อคุณครูได้'
+        );
+        handleFirestoreError(err, OperationType.LIST, 'teachers');
+      }
     );
 
     const unsubApproved = onSnapshot(
@@ -542,6 +553,15 @@ function PaySlimApp() {
 
   return (
     <div className="min-h-screen bg-[#FBF9F7] pb-24 md:pb-12">
+      {/* Sync Error Alert */}
+      {syncError && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
+          <div className="p-3.5 rounded-2xl bg-[#FFF0EB] border border-[#F7C5B8] text-xs text-[#9D2745]">
+            แจ้งเตือนการซิงค์ข้อมูล: {syncError}
+          </div>
+        </div>
+      )}
+
       {/* Toast Notification */}
       {toast && (
         <div className="fixed top-16 md:top-20 right-4 left-4 md:left-auto md:max-w-sm z-50 bg-[#1E1B2E] text-white px-4 py-3 rounded-2xl shadow-lg text-xs sm:text-sm font-medium flex items-center justify-between gap-3">

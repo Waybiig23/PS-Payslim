@@ -167,7 +167,7 @@ service cloud.firestore {
     // Public school-wide competition profiles (PII isolated to teacherPrivate)
     match /teachers/{teacherId} {
       allow get: if isVerified() && isValidId(teacherId);
-      allow list: if isVerified() && existing().uid is string;
+      allow list: if isVerified() && (existing().startingWeight >= 30 || isAdmin());
 
       allow create: if isVerified()
         && isValidId(teacherId)
