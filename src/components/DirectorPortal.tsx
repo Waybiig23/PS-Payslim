@@ -406,7 +406,8 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
                           {log.weightKg} กก.
                         </span>
                         <span className="text-[#6B647E] font-mono tabular-nums">
-                          (จากเดิม {prevWeight} กก. ·{' '}
+                          {teacher ? `น้ำหนักตั้งต้น ${teacher.startingWeight} กก. · ` : ''}
+                          ล่าสุด {prevWeight} กก. ·{' '}
                           <strong
                             className={
                               diffFromPrev <= 0 ? 'text-[#14967F]' : 'text-[#C84B31]'
@@ -414,7 +415,6 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
                           >
                             {diffFromPrev > 0 ? `+${diffFromPrev}` : diffFromPrev} กก.
                           </strong>
-                          )
                         </span>
                       </div>
                       {log.note && (
@@ -460,6 +460,73 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* All Registered Teachers & Starting Weights Table */}
+      <section className="bg-white border border-[#E9E4EE] rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
+              รายชื่อคุณครูและน้ำหนักตั้งต้นทั้งหมด ({teachers.length} ท่าน)
+            </h3>
+            <p className="text-xs text-[#6B647E]">
+              ข้อมูลน้ำหนักตั้งต้นและผลล่าสุดของคุณครูทุกคนที่ลงทะเบียนเข้าร่วมโครงการ
+            </p>
+          </div>
+        </div>
+
+        {teachers.length === 0 ? (
+          <div className="p-6 text-center rounded-2xl bg-[#FBF9F7] border border-dashed border-[#DFD8E8] text-xs sm:text-sm text-[#6B647E] space-y-1">
+            <p className="font-semibold text-[#1E1B2E]">ยังไม่มีข้อมูลคุณครูที่ลงทะเบียนแข่งขัน</p>
+            <p>
+              หากคุณกดเข้าหน้าผู้อำนวยการโดยตรงโดยยังไม่ได้ลงทะเบียนเป็นคุณครู ให้กดปุ่ม "ลงทะเบียนเข้าร่วมเป็นคุณครู" ด้านบนเพื่อกรอกน้ำหนักตั้งต้นของคุณ หรือรอคุณครูท่านอื่นล็อกอินสร้างโปรไฟล์ครับ
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#F0ECF5]">
+            {teachers.map((t) => (
+              <div
+                key={t.uid}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <AvatarCharacter config={t.avatarConfig} size={42} level={t.level} />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#1E1B2E] truncate">
+                      {t.displayName} ({t.nickname})
+                    </div>
+                    <div className="text-xs text-[#6B647E] truncate">{t.department}</div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-mono tabular-nums shrink-0">
+                  <div>
+                    <span className="text-[#6B647E] font-sans">ตั้งต้น: </span>
+                    <strong className="text-[#1E1B2E]">{t.startingWeight} กก.</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#6B647E] font-sans">ปัจจุบัน: </span>
+                    <strong className="text-[#14967F]">{t.currentWeight} กก.</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#6B647E] font-sans">เป้าหมาย: </span>
+                    <strong className="text-[#51389A]">{t.targetWeight} กก.</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditTeacherId(t.uid);
+                      setEditStartKg(String(t.startingWeight));
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-[#F1EDFF] hover:bg-[#E4DCFC] text-[#51389A] font-sans font-semibold text-xs min-h-[36px]"
+                  >
+                    แก้ตั้งต้น
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>
