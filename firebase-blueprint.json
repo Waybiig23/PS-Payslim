@@ -1,0 +1,343 @@
+{
+  "entities": {
+    "AvatarConfig": {
+      "title": "AvatarConfig",
+      "description": "Customizable character avatar configuration for a teacher.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string",
+          "enum": ["cat", "bear", "bunny", "shiba", "panda", "owl", "frog", "fox"],
+          "maxLength": 16
+        },
+        "skinColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        },
+        "outfit": {
+          "type": "string",
+          "enum": ["sport", "teacher", "hero", "chef", "hoodie", "thai"],
+          "maxLength": 16
+        },
+        "accessory": {
+          "type": "string",
+          "enum": ["none", "glasses", "headband", "crown", "cap", "ribbon"],
+          "maxLength": 16
+        },
+        "mood": {
+          "type": "string",
+          "enum": ["happy", "determined", "cool", "sparkle"],
+          "maxLength": 16
+        },
+        "bgColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        }
+      },
+      "required": ["base", "skinColor", "outfit", "accessory", "mood", "bgColor"]
+    },
+    "TeacherProfile": {
+      "title": "TeacherProfile",
+      "description": "Public school-wide competition profile for a Banpasao School teacher (PII excluded).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "startingWeight": {
+          "type": "number"
+        },
+        "targetWeight": {
+          "type": "number"
+        },
+        "currentWeight": {
+          "type": "number"
+        },
+        "totalLostKg": {
+          "type": "number"
+        },
+        "totalLostPercent": {
+          "type": "number"
+        },
+        "xp": {
+          "type": "number"
+        },
+        "level": {
+          "type": "number"
+        },
+        "approvedWeeksCount": {
+          "type": "number"
+        },
+        "reminderEnabled": {
+          "type": "boolean"
+        },
+        "reminderTime": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "avatarConfig": {
+          "$ref": "#/entities/AvatarConfig"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "nickname",
+        "department",
+        "startingWeight",
+        "targetWeight",
+        "currentWeight",
+        "totalLostKg",
+        "totalLostPercent",
+        "xp",
+        "level",
+        "approvedWeeksCount",
+        "reminderEnabled",
+        "reminderTime",
+        "avatarConfig",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeacherPrivate": {
+      "title": "TeacherPrivate",
+      "description": "Isolated PII and personal security PIN hash for a teacher.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "pinHash": {
+          "type": "string",
+          "pattern": "^([a-f0-9]{64})?$",
+          "maxLength": 64
+        },
+        "hasPin": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "pinHash", "hasPin", "createdAt", "updatedAt"]
+    },
+    "WeightLog": {
+      "title": "WeightLog",
+      "description": "Weekly weigh-in record submitted by a teacher and verified by the Director.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "teacherId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "weekNumber": {
+          "type": "number"
+        },
+        "recordedDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 16
+        },
+        "directorComment": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isReviewed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "teacherId",
+        "teacherName",
+        "weekNumber",
+        "recordedDate",
+        "weightKg",
+        "note",
+        "status",
+        "directorComment",
+        "reviewedBy",
+        "isReviewed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Director/Admin authorization record verified via secret passcode hash.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["director", "admin"],
+          "maxLength": 16
+        },
+        "passcodeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "passcodeHash", "grantedAt"]
+    },
+    "ChallengeSettings": {
+      "title": "ChallengeSettings",
+      "description": "Global campaign settings configured by the School Director.",
+      "type": "object",
+      "properties": {
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "directorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "campaignTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "currentWeek": {
+          "type": "number"
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "rewardFirstPct": {
+          "type": "number"
+        },
+        "rewardSecondPct": {
+          "type": "number"
+        },
+        "rewardThirdPct": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolName",
+        "directorName",
+        "campaignTitle",
+        "currentWeek",
+        "announcement",
+        "rewardFirstPct",
+        "rewardSecondPct",
+        "rewardThirdPct",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherProfile" },
+      "description": "Public competition profiles for Banpasao School teachers."
+    },
+    "/teacherPrivate/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherPrivate" },
+      "description": "Private PII (Gmail) and personal PIN hash isolated per teacher."
+    },
+    "/weightLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WeightLog" },
+      "description": "Weekly weigh-in submissions awaiting or approved by the Director."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Authorized Director and Admin records gated by secret passcode verification."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ChallengeSettings" },
+      "description": "School challenge announcement, current week, and salary bonus tier config."
+    }
+  }
+}

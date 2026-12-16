@@ -1,0 +1,347 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'siwapon.4748@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAvatarConfig(av) {
+      return av is map
+        && av.keys().hasAll(['base', 'skinColor', 'outfit', 'accessory', 'mood', 'bgColor'])
+        && av.keys().hasOnly(['base', 'skinColor', 'outfit', 'accessory', 'mood', 'bgColor'])
+        && av.base is string && av.base.size() <= 16
+        && av.base in ['cat', 'bear', 'bunny', 'shiba', 'panda', 'owl', 'frog', 'fox']
+        && av.skinColor is string && av.skinColor.size() <= 7 && av.skinColor.matches('^#[0-9a-fA-F]{6}$')
+        && av.outfit is string && av.outfit.size() <= 16
+        && av.outfit in ['sport', 'teacher', 'hero', 'chef', 'hoodie', 'thai']
+        && av.accessory is string && av.accessory.size() <= 16
+        && av.accessory in ['none', 'glasses', 'headband', 'crown', 'cap', 'ribbon']
+        && av.mood is string && av.mood.size() <= 16
+        && av.mood in ['happy', 'determined', 'cool', 'sparkle']
+        && av.bgColor is string && av.bgColor.size() <= 7 && av.bgColor.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidTeacherProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'nickname', 'department',
+        'startingWeight', 'targetWeight', 'currentWeight',
+        'totalLostKg', 'totalLostPercent', 'xp', 'level',
+        'approvedWeeksCount', 'reminderEnabled', 'reminderTime',
+        'avatarConfig', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'nickname', 'department',
+        'startingWeight', 'targetWeight', 'currentWeight',
+        'totalLostKg', 'totalLostPercent', 'xp', 'level',
+        'approvedWeeksCount', 'reminderEnabled', 'reminderTime',
+        'avatarConfig', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+      && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 30
+      && data.department is string && data.department.size() >= 1 && data.department.size() <= 60
+      && data.startingWeight is number && data.startingWeight >= 30 && data.startingWeight <= 250
+      && data.targetWeight is number && data.targetWeight >= 30 && data.targetWeight <= 250
+      && data.currentWeight is number && data.currentWeight >= 30 && data.currentWeight <= 250
+      && data.totalLostKg is number && data.totalLostKg >= -50 && data.totalLostKg <= 150
+      && data.totalLostPercent is number && data.totalLostPercent >= -50 && data.totalLostPercent <= 80
+      && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+      && data.level is number && data.level >= 1 && data.level <= 99
+      && data.approvedWeeksCount is number && data.approvedWeeksCount >= 0 && data.approvedWeeksCount <= 500
+      && data.reminderEnabled is bool
+      && data.reminderTime is string && data.reminderTime.size() <= 5
+      && data.reminderTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+      && isValidAvatarConfig(data.avatarConfig)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'pinHash', 'hasPin', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'email', 'pinHash', 'hasPin', 'createdAt', 'updatedAt'])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.pinHash is string && data.pinHash.size() <= 64
+      && data.pinHash.matches('^([a-f0-9]{64})?$')
+      && data.hasPin is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidWeightLog(data) {
+      return data.keys().hasAll([
+        'id', 'teacherId', 'teacherName', 'weekNumber', 'recordedDate',
+        'weightKg', 'note', 'status', 'directorComment', 'reviewedBy',
+        'isReviewed', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'teacherId', 'teacherName', 'weekNumber', 'recordedDate',
+        'weightKg', 'note', 'status', 'directorComment', 'reviewedBy',
+        'isReviewed', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.teacherId)
+      && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 60
+      && data.weekNumber is number && data.weekNumber >= 1 && data.weekNumber <= 52
+      && data.recordedDate is string && data.recordedDate.size() <= 10
+      && data.recordedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.weightKg is number && data.weightKg >= 30 && data.weightKg <= 250
+      && data.note is string && data.note.size() <= 240
+      && data.status is string && data.status.size() <= 16
+      && data.status in ['pending', 'approved', 'rejected']
+      && data.directorComment is string && data.directorComment.size() <= 240
+      && data.reviewedBy is string && data.reviewedBy.size() <= 128
+      && data.isReviewed is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'role', 'passcodeHash', 'grantedAt'])
+      && data.keys().hasOnly(['uid', 'role', 'passcodeHash', 'grantedAt'])
+      && isValidId(data.uid)
+      && data.role is string && data.role.size() <= 16 && data.role in ['director', 'admin']
+      && data.passcodeHash is string && data.passcodeHash.size() == 64
+      && data.passcodeHash.matches('^[a-f0-9]{64}$')
+      && data.grantedAt is timestamp;
+    }
+
+    function isValidChallengeSettings(data) {
+      return data.keys().hasAll([
+        'schoolName', 'directorName', 'campaignTitle', 'currentWeek',
+        'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'schoolName', 'directorName', 'campaignTitle', 'currentWeek',
+        'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct', 'updatedAt'
+      ])
+      && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 100
+      && data.directorName is string && data.directorName.size() >= 1 && data.directorName.size() <= 100
+      && data.campaignTitle is string && data.campaignTitle.size() >= 1 && data.campaignTitle.size() <= 100
+      && data.currentWeek is number && data.currentWeek >= 1 && data.currentWeek <= 52
+      && data.announcement is string && data.announcement.size() <= 400
+      && data.rewardFirstPct is number && data.rewardFirstPct >= 0 && data.rewardFirstPct <= 20
+      && data.rewardSecondPct is number && data.rewardSecondPct >= 0 && data.rewardSecondPct <= 20
+      && data.rewardThirdPct is number && data.rewardThirdPct >= 0 && data.rewardThirdPct <= 20
+      && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Public school-wide competition profiles (PII isolated to teacherPrivate)
+    match /teachers/{teacherId} {
+      allow get: if isVerified() && isValidId(teacherId);
+      allow list: if isVerified() && existing().uid is string;
+
+      allow create: if isVerified()
+        && isValidId(teacherId)
+        && isValidTeacherProfile(incoming())
+        && isOwner(teacherId)
+        && incoming().uid == request.auth.uid
+        && incoming().currentWeight == incoming().startingWeight
+        && incoming().totalLostKg == 0
+        && incoming().totalLostPercent == 0
+        && incoming().xp == 0
+        && incoming().level == 1
+        && incoming().approvedWeeksCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(teacherId)
+        && isValidTeacherProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(teacherId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'nickname', 'department', 'targetWeight',
+              'reminderEnabled', 'reminderTime', 'avatarConfig', 'updatedAt'
+            ])
+          ) || (
+            isOwner(teacherId)
+            && existing().approvedWeeksCount == 0
+            && incoming().currentWeight == incoming().startingWeight
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'startingWeight', 'currentWeight', 'updatedAt'
+            ])
+          ) || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'startingWeight', 'currentWeight', 'totalLostKg', 'totalLostPercent',
+              'xp', 'level', 'approvedWeeksCount', 'displayName', 'nickname',
+              'department', 'targetWeight', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    // Isolated PII (Gmail) and optional personal PIN hash
+    match /teacherPrivate/{teacherId} {
+      allow get: if isVerified() && isValidId(teacherId) && (isOwner(teacherId) || isAdmin());
+      allow list: if isVerified() && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(teacherId)
+        && isValidTeacherPrivate(incoming())
+        && isOwner(teacherId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(teacherId)
+        && isValidTeacherPrivate(incoming())
+        && isOwner(teacherId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'pinHash', 'hasPin', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    // Weekly weight logs (must be verified by Director before counting)
+    match /weightLogs/{logId} {
+      allow get: if isVerified() && isValidId(logId) && (
+        existing().status == 'approved' ||
+        existing().teacherId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().status == 'approved' ||
+        existing().teacherId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidWeightLog(incoming())
+        && incoming().id == logId
+        && incoming().teacherId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().directorComment == ''
+        && incoming().reviewedBy == ''
+        && incoming().isReviewed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+
+      allow update: if isVerified()
+        && isValidId(logId)
+        && isValidWeightLog(incoming())
+        && incoming().id == existing().id
+        && incoming().teacherId == existing().teacherId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().teacherId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'weightKg', 'note', 'recordedDate', 'weekNumber', 'teacherName', 'updatedAt'
+            ])
+          ) || (
+            isAdmin()
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().isReviewed == true
+            && incoming().status in ['approved', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'directorComment', 'reviewedBy', 'isReviewed', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(logId) && (
+        (existing().teacherId == request.auth.uid && existing().status == 'pending') ||
+        isAdmin()
+      );
+    }
+
+    // Director & Admin access gated by SHA-256 hash of secret code
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidAdminRole(incoming())
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().passcodeHash == 'fae6a1ec0c86b2c5849b87a2ee82ecf272b610eb90dd953c3dbe2a643f94b186'
+        && incoming().grantedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminRole(incoming())
+        && incoming().uid == existing().uid
+        && incoming().grantedAt == existing().grantedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // School-wide campaign configuration
+    match /settings/{settingId} {
+      allow get: if isVerified() && isValidId(settingId);
+      allow list: if isVerified() && existing().schoolName is string;
+
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && isValidChallengeSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && isValidChallengeSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'directorName', 'campaignTitle', 'currentWeek',
+          'announcement', 'rewardFirstPct', 'rewardSecondPct', 'rewardThirdPct', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}
