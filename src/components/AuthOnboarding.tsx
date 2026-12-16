@@ -1,7 +1,20 @@
 import React, { useState } from 'react';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Lock, LogIn, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  sendPasswordResetEmail,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import {
+  CheckCircle2,
+  Lock,
+  LogIn,
+  LogOut,
+  Mail,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   clampNum,
@@ -19,15 +32,25 @@ import { AvatarCustomizer } from './AvatarCharacter';
 
 interface LoginScreenProps {
   authError: string | null;
+  onDirectorEntry: () => void;
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ authError }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({ authError, onDirectorEntry }) => {
   const [signingIn, setSigningIn] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [showForgotBox, setShowForgotBox] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetSending, setResetSending] = useState(false);
+  const [resetMessage, setResetMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (asDirector = false) => {
     setSigningIn(true);
     setLocalError(null);
+    if (asDirector) {
+      onDirectorEntry();
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -35,6 +58,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authError }) => {
       setLocalError(msg);
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleSendResetEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const emailTrimmed = resetEmail.trim();
+    if (!emailTrimmed) return;
+    setResetSending(true);
+    setResetMessage(null);
+    try {
+      await sendPasswordResetEmail(auth, emailTrimmed);
+      setResetMessage({
+        type: 'ok',
+        text: `ส่งลิงก์สำหรับเปลี่ยนรหัสผ่านไปที่ ${emailTrimmed} เรียบร้อยแล้ว กรุณาตรวจสอบกล่องจดหมายหรือโฟลเดอร์สแปม`,
+      });
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed') {
+        setResetMessage({
+          type: 'err',
+          text: 'ระบบส่งอีเมลรีเซ็ตรหัสผ่านของ Firebase ยังไม่ได้เปิดใช้งานผู้ให้บริการ Email/Password (แอดมินสามารถเปิดได้ที่ Firebase Console > Authentication > Sign-in method > Email/Password) หรือคุณสามารถกด "เข้าสู่ระบบด้วย Gmail" เพื่อใช้งานและตั้งรหัส PIN ใหม่ได้ทันที',
+        });
+      } else if (code === 'auth/user-not-found') {
+        setResetMessage({
+          type: 'err',
+          text: 'ไม่พบบัญชีอีเมลนี้ในระบบ กรุณากด "เข้าสู่ระบบด้วย Gmail" เพื่อลงทะเบียนครั้งแรก',
+        });
+      } else {
+        setResetMessage({
+          type: 'err',
+          text: 'ไม่สามารถส่งอีเมลรีเซ็ตได้ในขณะนี้ กรุณาตรวจสอบอีเมลและลองใหม่อีกครั้ง',
+        });
+      }
+    } finally {
+      setResetSending(false);
     }
   };
 
@@ -100,15 +158,78 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ authError }) => {
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={handleGoogleSignIn}
-              className="w-full min-h-[50px] px-5 py-3 rounded-2xl bg-[#E85D75] hover:bg-[#D64560] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>{signingIn ? 'กำลังเชื่อมต่อ Gmail...' : 'เข้าสู่ระบบด้วย Gmail'}</span>
-            </button>
+            <div className="space-y-3">
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => handleGoogleSignIn(false)}
+                className="w-full min-h-[50px] px-5 py-3 rounded-2xl bg-[#E85D75] hover:bg-[#D64560] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{signingIn ? 'กำลังเชื่อมต่อ Gmail...' : 'เข้าสู่ระบบด้วย Gmail'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => handleGoogleSignIn(true)}
+                className="w-full min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#FEF6DF] hover:bg-[#FCEEBF] border border-[#EED99B] disabled:opacity-60 text-[#7A5103] font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>หน้าผู้อำนวยการ (สำหรับ ผอ. / แอดมิน)</span>
+              </button>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowForgotBox((v) => !v);
+                  setResetMessage(null);
+                }}
+                className="text-xs font-semibold text-[#51389A] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>ลืมรหัส? ส่งลิงก์เปลี่ยนรหัสไปที่อีเมล</span>
+              </button>
+
+              {showForgotBox && (
+                <form
+                  onSubmit={handleSendResetEmail}
+                  className="mt-2 p-4 rounded-2xl bg-[#F8F5FA] border border-[#E2DCEB] space-y-3"
+                >
+                  <div className="text-xs font-semibold text-[#1E1B2E]">
+                    กรอกอีเมล Gmail เพื่อรับลิงก์ตั้งรหัสผ่านใหม่
+                  </div>
+                  <input
+                    type="email"
+                    required
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    placeholder="example@gmail.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DFD8E8] text-xs focus:outline-none focus:ring-2 focus:ring-[#51389A]"
+                  />
+                  {resetMessage && (
+                    <div
+                      className={`p-2.5 rounded-xl text-[11px] leading-relaxed ${
+                        resetMessage.type === 'ok'
+                          ? 'bg-[#E6F7F0] text-[#0F6A4B]'
+                          : 'bg-[#FFF0EB] text-[#9D2745]'
+                      }`}
+                    >
+                      {resetMessage.text}
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={resetSending || !resetEmail.trim()}
+                    className="w-full min-h-[40px] rounded-xl bg-[#51389A] hover:bg-[#3F2980] disabled:opacity-50 text-white text-xs font-semibold"
+                  >
+                    {resetSending ? 'กำลังส่งอีเมล...' : 'ส่งลิงก์เปลี่ยนรหัสไปในอีเมล'}
+                  </button>
+                </form>
+              )}
+            </div>
 
             <div className="text-xs text-[#7E7691] space-y-1.5 leading-relaxed">
               <p>• หลังล็อกอินครั้งแรก คุณสามารถตั้งรหัสส่วนตัว (PIN) และสร้างตัวละครประจำตัวได้ทันที</p>
@@ -138,6 +259,13 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
 
+  const [forgotMode, setForgotMode] = useState(false);
+  const [emailSentStatus, setEmailSentStatus] = useState<string | null>(null);
+  const [verifiedForNewPin, setVerifiedForNewPin] = useState(false);
+  const [newPin1, setNewPin1] = useState('');
+  const [newPin2, setNewPin2] = useState('');
+  const [savingNewPin, setSavingNewPin] = useState(false);
+
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pin.trim()) return;
@@ -155,18 +283,69 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
     }
   };
 
-  const handleReauthReset = async () => {
+  const handleForgotSendEmailAndVerify = async () => {
     setChecking(true);
     setError('');
+    setEmailSentStatus(null);
+    const targetEmail = user.email || privateData.email;
+
+    if (targetEmail) {
+      try {
+        await sendPasswordResetEmail(auth, targetEmail);
+        setEmailSentStatus(
+          `ส่งอีเมลแจ้งรีเซ็ตรหัสไปยัง ${targetEmail} แล้ว และคุณสามารถยืนยันบัญชี Gmail เพื่อตั้งรหัส PIN ใหม่ด้านล่างได้ทันที`
+        );
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/operation-not-allowed') {
+          setEmailSentStatus(
+            `กรุณายืนยันตัวตนผ่านหน้าต่าง Gmail (${targetEmail}) เพื่อตั้งรหัส PIN ใหม่ได้ทันที (หมายเหตุ: หากต้องการส่งลิงก์ทาง Email/Password โดยตรง แอดมินสามารถเปิด Email/Password ใน Firebase Console ได้)`
+          );
+        }
+      }
+    }
+
     try {
       const res = await signInWithPopup(auth, googleProvider);
       if (res.user.uid === user.uid) {
-        onUnlocked();
+        setVerifiedForNewPin(true);
+      } else {
+        setError('กรุณาเลือกบัญชี Gmail เดียวกันกับที่ลงทะเบียนไว้');
       }
     } catch {
-      setError('ไม่สามารถยืนยันตัวตนผ่าน Gmail ได้');
+      setError('ไม่สามารถยืนยันตัวตนผ่าน Gmail ได้ กรุณาลองใหม่');
     } finally {
       setChecking(false);
+    }
+  };
+
+  const handleSaveNewPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const p1 = newPin1.trim();
+    const p2 = newPin2.trim();
+    if (p1.length < 4 || p1.length > 12) {
+      setError('รหัสส่วนตัวใหม่ต้องมีความยาว 4–12 ตัวอักษร');
+      return;
+    }
+    if (p1 !== p2) {
+      setError('รหัสส่วนตัวทั้งสองช่องไม่ตรงกัน');
+      return;
+    }
+
+    setSavingNewPin(true);
+    try {
+      const nextHash = await sha256Hex(p1);
+      await updateDoc(doc(db, 'teacherPrivate', user.uid), {
+        pinHash: nextHash,
+        hasPin: true,
+        updatedAt: serverTimestamp(),
+      });
+      onUnlocked();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `teacherPrivate/${user.uid}`);
+    } finally {
+      setSavingNewPin(false);
     }
   };
 
@@ -179,38 +358,102 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           </div>
           <h2 className="text-lg font-bold text-[#1E1B2E]">สวัสดี {profile.nickname}</h2>
           <p className="text-xs text-[#6B647E]">
-            กรุณากรอกรหัสส่วนตัวที่คุณตั้งไว้ เพื่อเข้าถึงข้อมูลบนอุปกรณ์นี้
+            {forgotMode
+              ? 'กู้คืนและตั้งรหัสส่วนตัวใหม่ผ่านอีเมล Gmail ของคุณ'
+              : 'กรุณากรอกรหัสส่วนตัวที่คุณตั้งไว้ เพื่อเข้าถึงข้อมูลบนอุปกรณ์นี้'}
           </p>
         </div>
 
-        <form onSubmit={handleUnlock} className="space-y-4">
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={12}
-            value={pin}
-            onChange={(e) => setPin(e.target.value)}
-            placeholder="กรอกรหัสส่วนตัว (PIN)"
-            className="w-full px-4 py-3 rounded-2xl bg-[#F8F5FA] border border-[#E2DCEB] text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-[#E85D75]"
-            autoFocus
-          />
-          {error && <p className="text-xs text-[#C84B31] text-center">{error}</p>}
-          <button
-            type="submit"
-            disabled={checking || !pin.trim()}
-            className="w-full min-h-[46px] rounded-2xl bg-[#E85D75] hover:bg-[#D64560] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
-          >
-            {checking ? 'กำลังตรวจสอบ...' : 'ปลดล็อกเข้าใช้งาน'}
-          </button>
-        </form>
+        {!forgotMode ? (
+          <form onSubmit={handleUnlock} className="space-y-4">
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={12}
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              placeholder="กรอกรหัสส่วนตัว (PIN)"
+              className="w-full px-4 py-3 rounded-2xl bg-[#F8F5FA] border border-[#E2DCEB] text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-[#E85D75]"
+              autoFocus
+            />
+            {error && <p className="text-xs text-[#C84B31] text-center">{error}</p>}
+            <button
+              type="submit"
+              disabled={checking || !pin.trim()}
+              className="w-full min-h-[46px] rounded-2xl bg-[#E85D75] hover:bg-[#D64560] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+            >
+              {checking ? 'กำลังตรวจสอบ...' : 'ปลดล็อกเข้าใช้งาน'}
+            </button>
+          </form>
+        ) : verifiedForNewPin ? (
+          <form onSubmit={handleSaveNewPin} className="space-y-3.5">
+            <div className="p-3 rounded-xl bg-[#E6F7F0] text-[#0F6A4B] text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>ยืนยันบัญชี Gmail สำเร็จ! กรุณาตั้งรหัสส่วนตัวใหม่</span>
+            </div>
+            <input
+              type="password"
+              maxLength={12}
+              value={newPin1}
+              onChange={(e) => setNewPin1(e.target.value)}
+              placeholder="รหัสส่วนตัวใหม่ (4-12 ตัว)"
+              className="w-full px-4 py-2.5 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#51389A]"
+              autoFocus
+            />
+            <input
+              type="password"
+              maxLength={12}
+              value={newPin2}
+              onChange={(e) => setNewPin2(e.target.value)}
+              placeholder="ยืนยันรหัสส่วนตัวใหม่อีกครั้ง"
+              className="w-full px-4 py-2.5 rounded-xl bg-[#F8F5FA] border border-[#E2DCEB] text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#51389A]"
+            />
+            {error && <p className="text-xs text-[#C84B31] text-center">{error}</p>}
+            <button
+              type="submit"
+              disabled={savingNewPin}
+              className="w-full min-h-[46px] rounded-2xl bg-[#51389A] hover:bg-[#3F2980] disabled:opacity-50 text-white text-sm font-semibold"
+            >
+              {savingNewPin ? 'กำลังบันทึกรหัสใหม่...' : 'บันทึกรหัสใหม่และเข้าใช้งาน'}
+            </button>
+          </form>
+        ) : (
+          <div className="space-y-3.5">
+            <div className="p-3.5 rounded-2xl bg-[#F8F5FA] border border-[#E2DCEB] text-xs text-[#4B4460] space-y-1">
+              <div className="font-semibold text-[#1E1B2E]">อีเมลที่ผูกไว้กับบัญชีนี้:</div>
+              <div className="font-mono text-[#51389A] break-all">
+                {user.email || privateData.email}
+              </div>
+            </div>
+            {emailSentStatus && (
+              <div className="p-3 rounded-xl bg-[#E6F7F0] text-[#0F6A4B] text-[11px] leading-relaxed">
+                {emailSentStatus}
+              </div>
+            )}
+            {error && <p className="text-xs text-[#C84B31] text-center">{error}</p>}
+            <button
+              type="button"
+              disabled={checking}
+              onClick={handleForgotSendEmailAndVerify}
+              className="w-full min-h-[46px] rounded-2xl bg-[#51389A] hover:bg-[#3F2980] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
+            >
+              <Mail className="w-4 h-4" />
+              <span>{checking ? 'กำลังส่งคำขอ...' : 'ส่งลิงก์ไปที่อีเมล & ตั้งรหัสใหม่'}</span>
+            </button>
+          </div>
+        )}
 
         <div className="pt-3 border-t border-[#F0ECF5] flex items-center justify-between text-xs">
           <button
             type="button"
-            onClick={handleReauthReset}
+            onClick={() => {
+              setForgotMode((v) => !v);
+              setError('');
+              setEmailSentStatus(null);
+            }}
             className="text-[#51389A] font-medium hover:underline min-h-[40px]"
           >
-            ลืมรหัส? ยืนยันด้วย Gmail
+            {forgotMode ? 'กลับไปกรอกรหัสเดิม' : 'ลืมรหัส? ส่งไปที่อีเมล'}
           </button>
           <button
             type="button"
@@ -229,9 +472,14 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
 interface OnboardingWizardProps {
   user: User;
   onComplete: () => void;
+  onDirectorEntry: () => void;
 }
 
-export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ user, onComplete }) => {
+export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
+  user,
+  onComplete,
+  onDirectorEntry,
+}) => {
   const defaultName = user.displayName || user.email?.split('@')[0] || 'คุณครู';
   const [displayName, setDisplayName] = useState(defaultName.slice(0, 60));
   const [nickname, setNickname] = useState(defaultName.split(' ')[0].slice(0, 30));
@@ -330,13 +578,23 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ user, onComp
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => signOut(auth)}
-            className="text-xs text-[#6B647E] hover:text-[#1E1B2E] px-3 py-2 rounded-xl border border-[#E9E4EE] min-h-[40px]"
-          >
-            เปลี่ยนบัญชี
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onDirectorEntry}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A5103] bg-[#FEF6DF] hover:bg-[#FCEEBF] border border-[#EED99B] px-3 py-2 rounded-xl min-h-[40px]"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>หน้าผู้อำนวยการ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="text-xs text-[#6B647E] hover:text-[#1E1B2E] px-3 py-2 rounded-xl border border-[#E9E4EE] min-h-[40px]"
+            >
+              เปลี่ยนบัญชี
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
