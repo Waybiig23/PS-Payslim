@@ -37,6 +37,7 @@ import {
   clampNum,
   DEFAULT_CHALLENGE_SETTINGS,
   DEPARTMENTS,
+  formatThaiDate,
   sanitizeStr,
   SCHOOL_LOGO_PATH,
   sha256Hex,
@@ -44,6 +45,7 @@ import {
   type ChallengeSettings,
   type TeacherPrivate,
   type TeacherProfile,
+  type WeighInRound,
   type WeightLog,
 } from './types/payslim';
 import { AvatarCharacter, AvatarCustomizer } from './components/AvatarCharacter';
@@ -75,6 +77,7 @@ function PaySlimApp() {
   const [teachers, setTeachers] = useState<TeacherProfile[]>([]);
   const [approvedLogs, setApprovedLogs] = useState<WeightLog[]>([]);
   const [myLogs, setMyLogs] = useState<WeightLog[]>([]);
+  const [rounds, setRounds] = useState<WeighInRound[]>([]);
   const [settings, setSettings] = useState<ChallengeSettings>(
     DEFAULT_CHALLENGE_SETTINGS
   );
@@ -236,6 +239,21 @@ function PaySlimApp() {
       (err) => handleFirestoreError(err, OperationType.GET, 'settings/challenge')
     );
 
+    const unsubRounds = onSnapshot(
+      query(
+        collection(db, 'weighInRounds'),
+        where('weekNumber', '>=', 1),
+        limit(60)
+      ),
+      (snap) => {
+        const list: WeighInRound[] = [];
+        snap.forEach((d) => list.push(d.data() as WeighInRound));
+        list.sort((a, b) => a.weekNumber - b.weekNumber);
+        setRounds(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'weighInRounds')
+    );
+
     return () => {
       unsubMe();
       unsubPrivate();
@@ -243,6 +261,7 @@ function PaySlimApp() {
       unsubApproved();
       unsubMyLogs();
       unsubSettings();
+      unsubRounds();
     };
   }, [authReady, uid, emailVerified]);
 
@@ -321,6 +340,13 @@ function PaySlimApp() {
     );
     return maxVal > 0 ? maxVal : 1;
   }, [teachers]);
+
+  const activeDisplayRound = useMemo(() => {
+    if (rounds.length === 0) return null;
+    const open = rounds.filter((r) => r.isOpen);
+    if (open.length > 0) return open[open.length - 1];
+    return rounds[rounds.length - 1];
+  }, [rounds]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -484,6 +510,7 @@ function PaySlimApp() {
             user={user}
             teachers={teachers}
             settings={settings}
+            rounds={rounds}
             unlocked={directorUnlocked}
             onUnlocked={() => setDirectorUnlocked(true)}
             onLock={() => setDirectorUnlocked(false)}
@@ -714,10 +741,27 @@ function PaySlimApp() {
                   </div>
                 </div>
                 <div className="bg-white/85 rounded-2xl px-4 py-3 border border-white">
-                  <div className="text-[11px] text-[#6B647E]">สัปดาห์การแข่งขัน</div>
-                  <div className="text-xl sm:text-2xl font-bold font-mono text-[#51389A] tabular-nums mt-0.5">
-                    สัปดาห์ที่ {settings.currentWeek}
-                  </div>
+                  <div className="text-[11px] text-[#6B647E]">รอบชั่งน้ำหนักล่าสุด</div>
+                  {activeDisplayRound ? (
+                    <>
+                      <div className="text-xl sm:text-2xl font-bold font-mono text-[#51389A] tabular-nums mt-0.5">
+                        สัปดาห์ที่ {activeDisplayRound.weekNumber}
+                      </div>
+                      <div className="text-[11px] text-[#5E5873] font-medium mt-0.5">
+                        {formatThaiDate(activeDisplayRound.weighInDate)} ·{' '}
+                        {activeDisplayRound.isOpen ? 'เปิดรับชั่ง' : 'ปิดรอบแล้ว'}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-base sm:text-lg font-bold text-[#51389A] mt-0.5">
+                        รอ ผอ. กำหนดวัน
+                      </div>
+                      <div className="text-[11px] text-[#6B647E] mt-0.5">
+                        ยังไม่ได้เปิดรอบชั่งน้ำหนัก
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </section>
@@ -726,6 +770,7 @@ function PaySlimApp() {
             <ReminderBanner
               teacher={myProfile}
               currentWeek={settings.currentWeek}
+              rounds={rounds}
               myLogs={myLogs}
               onOpenLogModal={() => {
                 setEditingLog(null);
@@ -1134,6 +1179,7 @@ function PaySlimApp() {
             <ChartsSection
               teachers={teachers}
               approvedLogs={approvedLogs}
+              rounds={rounds}
               selectedTeacherId={chartTeacherId || myProfile.uid}
               onSelectTeacher={setChartTeacherId}
             />
@@ -1204,6 +1250,7 @@ function PaySlimApp() {
             <ReminderBanner
               teacher={myProfile}
               currentWeek={settings.currentWeek}
+              rounds={rounds}
               myLogs={myLogs}
               onOpenLogModal={() => {
                 setEditingLog(null);
@@ -1215,6 +1262,7 @@ function PaySlimApp() {
             <ChartsSection
               teachers={teachers}
               approvedLogs={approvedLogs}
+              rounds={rounds}
               selectedTeacherId={myProfile.uid}
               onSelectTeacher={setChartTeacherId}
             />
@@ -1543,6 +1591,7 @@ function PaySlimApp() {
             user={user}
             teachers={teachers}
             settings={settings}
+            rounds={rounds}
             unlocked={directorUnlocked}
             onUnlocked={() => setDirectorUnlocked(true)}
             onLock={() => setDirectorUnlocked(false)}
@@ -1580,6 +1629,7 @@ function PaySlimApp() {
         <WeightLogModal
           teacher={myProfile}
           currentWeek={settings.currentWeek}
+          rounds={rounds}
           editingLog={editingLog}
           onClose={() => {
             setShowLogModal(false);

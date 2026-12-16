@@ -96,6 +96,17 @@ export interface ChallengeSettings {
   updatedAt?: Timestamp;
 }
 
+export interface WeighInRound {
+  id: string;
+  weekNumber: number;
+  title: string;
+  weighInDate: string;
+  isOpen: boolean;
+  createdBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export const DEFAULT_CHALLENGE_SETTINGS: Omit<ChallengeSettings, 'updatedAt'> = {
   schoolName: 'โรงเรียนบ้านป่าเสร้า',
   directorName: 'ผอ.กฤษดาพร นทีนันทน์',
@@ -309,4 +320,34 @@ export function getTodayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+const THAI_MONTHS_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+];
+
+const THAI_DAYS_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+
+export function formatThaiDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [yStr, mStr, dStr] = isoDate.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  const dt = new Date(y, m - 1, d);
+  const dayName = THAI_DAYS_SHORT[dt.getDay()] ?? '';
+  const monthName = THAI_MONTHS_SHORT[m - 1] ?? mStr;
+  const buddhistYear = y + 543;
+  return `${dayName} ${d} ${monthName} ${buddhistYear}`;
 }

@@ -11,12 +11,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { type TeacherProfile, type WeightLog } from '../types/payslim';
+import {
+  formatThaiDate,
+  type TeacherProfile,
+  type WeighInRound,
+  type WeightLog,
+} from '../types/payslim';
 import { AvatarCharacter } from './AvatarCharacter';
 
 interface ChartsSectionProps {
   teachers: TeacherProfile[];
   approvedLogs: WeightLog[];
+  rounds: WeighInRound[];
   selectedTeacherId: string;
   onSelectTeacher: (uid: string) => void;
 }
@@ -24,22 +30,27 @@ interface ChartsSectionProps {
 export const ChartsSection: React.FC<ChartsSectionProps> = ({
   teachers,
   approvedLogs,
+  rounds,
   selectedTeacherId,
   onSelectTeacher,
 }) => {
-  // 1. Weekly School Summary Chart: total school kg lost & participant check-ins per week
+  // 1. Weekly School Summary Chart: total school kg lost & participant check-ins per scheduled/logged week
   const weeklySummaryData = useMemo(() => {
     const teacherMap = new Map(teachers.map((t) => [t.uid, t]));
+    const roundMap = new Map(rounds.map((r) => [r.weekNumber, r]));
     const weekBuckets = new Map<
       number,
       { week: number; totalLostKg: number; logsCount: number; teacherSeen: Set<string> }
     >();
 
-    // Group approved logs by week; calculate latest loss per teacher up to that week
-    const maxWeek = approvedLogs.reduce((m, l) => Math.max(m, l.weekNumber), 1);
-    for (let w = 1; w <= maxWeek; w++) {
+    const weekSet = new Set<number>();
+    rounds.forEach((r) => weekSet.add(r.weekNumber));
+    approvedLogs.forEach((l) => weekSet.add(l.weekNumber));
+    const sortedWeeks = Array.from(weekSet).sort((a, b) => a - b);
+
+    sortedWeeks.forEach((w) => {
       weekBuckets.set(w, { week: w, totalLostKg: 0, logsCount: 0, teacherSeen: new Set() });
-    }
+    });
 
     approvedLogs.forEach((log) => {
       const bucket = weekBuckets.get(log.weekNumber);
@@ -49,7 +60,7 @@ export const ChartsSection: React.FC<ChartsSectionProps> = ({
       }
     });
 
-    // For each week w, sum (startingWeight - latestWeightUpToWeekW) across teachers who logged <= w
+    // For each scheduled/logged week w, sum (startingWeight - latestWeightUpToWeekW)
     const sortedLogs = [...approvedLogs].sort((a, b) => a.weekNumber - b.weekNumber);
     return Array.from(weekBuckets.values()).map((bucket) => {
       const latestByTeacher = new Map<string, number>();
@@ -67,14 +78,17 @@ export const ChartsSection: React.FC<ChartsSectionProps> = ({
         }
       });
 
+      const roundInfo = roundMap.get(bucket.week);
       return {
-        label: `สัปดาห์ ${bucket.week}`,
+        label: roundInfo
+          ? `ส.${bucket.week} (${formatThaiDate(roundInfo.weighInDate).replace(/^[ก-ฮ]+\.\s/, '')})`
+          : `สัปดาห์ ${bucket.week}`,
         week: bucket.week,
         schoolLostKg: Number(schoolLost.toFixed(1)),
         participants: bucket.teacherSeen.size,
       };
     });
-  }, [teachers, approvedLogs]);
+  }, [teachers, approvedLogs, rounds]);
 
   // 2. Individual Teacher Progress Chart
   const selectedTeacher = useMemo(

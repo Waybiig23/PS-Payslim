@@ -162,6 +162,31 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidWeighInRound(data) {
+      return data.keys().hasAll([
+        'id', 'weekNumber', 'title', 'weighInDate', 'isOpen', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'weekNumber', 'title', 'weighInDate', 'isOpen', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.id.matches('^week_([1-9]|[1-4][0-9]|5[0-2])$')
+      && data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 52
+      && data.title is string && data.title.size() <= 80
+      && data.weighInDate is string && data.weighInDate.size() <= 10
+      && data.weighInDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.isOpen is bool
+      && isValidId(data.createdBy)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isRoundOpen(weekNum) {
+      return weekNum is int
+        && exists(/databases/$(database)/documents/weighInRounds/$('week_' + string(weekNum)))
+        && get(/databases/$(database)/documents/weighInRounds/$('week_' + string(weekNum))).data.isOpen == true;
+    }
+
     // --- Collection Rules ---
 
     // Public school-wide competition profiles (PII isolated to teacherPrivate)
@@ -265,7 +290,8 @@ service cloud.firestore {
         && incoming().isReviewed == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/teachers/$(request.auth.uid))
+        && isRoundOpen(incoming().weekNumber);
 
       allow update: if isVerified()
         && isValidId(logId)
@@ -279,6 +305,7 @@ service cloud.firestore {
             existing().teacherId == request.auth.uid
             && existing().status == 'pending'
             && incoming().status == 'pending'
+            && isRoundOpen(incoming().weekNumber)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'weightKg', 'note', 'recordedDate', 'weekNumber', 'teacherName', 'updatedAt'
             ])
@@ -297,6 +324,35 @@ service cloud.firestore {
         (existing().teacherId == request.auth.uid && existing().status == 'pending') ||
         isAdmin()
       );
+    }
+
+    // Director-scheduled weekly weigh-in rounds
+    match /weighInRounds/{roundId} {
+      allow get: if isVerified() && isValidId(roundId);
+      allow list: if isVerified() && (existing().weekNumber >= 1 || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(roundId)
+        && isValidWeighInRound(incoming())
+        && incoming().id == roundId
+        && roundId == ('week_' + string(incoming().weekNumber))
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(roundId)
+        && isValidWeighInRound(incoming())
+        && incoming().id == existing().id
+        && incoming().weekNumber == existing().weekNumber
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'weighInDate', 'isOpen', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(roundId);
     }
 
     // Director & Admin access gated by SHA-256 hash of secret code

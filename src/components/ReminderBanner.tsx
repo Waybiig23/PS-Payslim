@@ -1,10 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { Bell, BellRing, CheckCircle2 } from 'lucide-react';
-import { getTodayIsoDate, type TeacherProfile, type WeightLog } from '../types/payslim';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Bell, BellRing, CalendarClock, CheckCircle2 } from 'lucide-react';
+import {
+  formatThaiDate,
+  getTodayIsoDate,
+  type TeacherProfile,
+  type WeighInRound,
+  type WeightLog,
+} from '../types/payslim';
 
 interface ReminderBannerProps {
   teacher: TeacherProfile;
   currentWeek: number;
+  rounds: WeighInRound[];
   myLogs: WeightLog[];
   onOpenLogModal: () => void;
 }
@@ -12,6 +19,7 @@ interface ReminderBannerProps {
 export const ReminderBanner: React.FC<ReminderBannerProps> = ({
   teacher,
   currentWeek,
+  rounds,
   myLogs,
   onOpenLogModal,
 }) => {
@@ -20,12 +28,23 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
   );
   const [dueTodayPrompt, setDueTodayPrompt] = useState(false);
 
+  const activeRound = useMemo(() => {
+    const open = [...rounds].filter((r) => r.isOpen);
+    if (open.length === 0) return null;
+    const matchCurrent = open.find((r) => r.weekNumber === currentWeek);
+    if (matchCurrent) return matchCurrent;
+    open.sort((a, b) => b.weekNumber - a.weekNumber);
+    return open[0];
+  }, [rounds, currentWeek]);
+
   const today = getTodayIsoDate();
   const hasLoggedToday = myLogs.some((l) => l.recordedDate === today);
-  const hasLoggedThisWeek = myLogs.some((l) => l.weekNumber === currentWeek);
+  const hasLoggedActiveRound = activeRound
+    ? myLogs.some((l) => l.weekNumber === activeRound.weekNumber)
+    : false;
 
   useEffect(() => {
-    if (!teacher.reminderEnabled || hasLoggedToday) {
+    if (!teacher.reminderEnabled || !activeRound || hasLoggedActiveRound) {
       setDueTodayPrompt(false);
       return;
     }
@@ -39,16 +58,19 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
       if (nowMins >= targetMins) {
         setDueTodayPrompt(true);
 
-        const lastNotifiedKey = `ps_payslim_notified_${teacher.uid}_${today}`;
+        const lastNotifiedKey = `ps_payslim_notified_${teacher.uid}_${today}_w${activeRound.weekNumber}`;
         if (
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted' &&
           !localStorage.getItem(lastNotifiedKey)
         ) {
           localStorage.setItem(lastNotifiedKey, '1');
-          new Notification('PS PaySlim — ถึงเวลาบันทึกน้ำหนักประจำวันแล้ว!', {
-            body: `สวัสดี ${teacher.nickname} อย่าลืมอัปเดตน้ำหนักสัปดาห์ที่ ${currentWeek} เพื่อรับ XP และลุ้นรางวัลจาก ผอ.!`,
-          });
+          new Notification(
+            `PS PaySlim — เปิดรับชั่งน้ำหนักสัปดาห์ที่ ${activeRound.weekNumber} แล้ว!`,
+            {
+              body: `สวัสดี ${teacher.nickname} รอบวันชั่ง ${formatThaiDate(activeRound.weighInDate)} กำลังเปิดรับบันทึกน้ำหนักอยู่ครับ`,
+            }
+          );
         }
       }
     };
@@ -56,7 +78,15 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
     checkReminder();
     const timer = window.setInterval(checkReminder, 60000);
     return () => window.clearInterval(timer);
-  }, [teacher.reminderEnabled, teacher.reminderTime, teacher.uid, teacher.nickname, hasLoggedToday, currentWeek, today]);
+  }, [
+    teacher.reminderEnabled,
+    teacher.reminderTime,
+    teacher.uid,
+    teacher.nickname,
+    activeRound,
+    hasLoggedActiveRound,
+    today,
+  ]);
 
   const requestBrowserNotif = async () => {
     if (typeof Notification === 'undefined') return;
@@ -64,18 +94,47 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
     setNotifPermission(result);
     if (result === 'granted') {
       new Notification('เปิดการแจ้งเตือน PS PaySlim สำเร็จ!', {
-        body: `ระบบจะเตือนคุณทุกวันเวลา ${teacher.reminderTime} น.`,
+        body: `ระบบจะเตือนคุณทุกวันเวลา ${teacher.reminderTime} น. เมื่อท่าน ผอ. เปิดรอบชั่งน้ำหนัก`,
       });
     }
   };
 
-  if (hasLoggedThisWeek && hasLoggedToday) {
+  if (!activeRound) {
+    return (
+      <div className="bg-[#F8F5FA] border border-[#E2DCEB] rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#EAE4F0] text-[#5E5873] flex items-center justify-center shrink-0">
+            <CalendarClock className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="text-xs sm:text-sm font-bold text-[#1E1B2E]">
+              รอท่าน ผอ. กำหนดวันชั่งน้ำหนักรอบถัดไป
+            </div>
+            <div className="text-xs text-[#6B647E]">
+              สัปดาห์ไหนที่มีการชั่ง ท่าน ผอ. กฤษดาพร จะกดเปิดรอบและระบุวันที่ให้คุณครูบันทึกน้ำหนักครับ
+            </div>
+          </div>
+        </div>
+        {notifPermission === 'default' && (
+          <button
+            type="button"
+            onClick={requestBrowserNotif}
+            className="px-3 py-2 rounded-xl bg-white border border-[#DFD8E8] text-xs font-semibold text-[#4B4460] hover:bg-[#F8F5FA] min-h-[40px] whitespace-nowrap self-start sm:self-auto"
+          >
+            เปิดแจ้งเตือนมือถือ/คอม
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (hasLoggedActiveRound || hasLoggedToday) {
     return (
       <div className="bg-[#E6F7F0] border border-[#BDE9D8] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#0D5C4E]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>
-            วันนี้คุณส่งบันทึกน้ำหนักแล้ว! สัปดาห์ที่ {currentWeek} กำลังเดินหน้าเต็มกำลัง
+            คุณส่งบันทึกน้ำหนักรอบสัปดาห์ที่ {activeRound.weekNumber} ({formatThaiDate(activeRound.weighInDate)}) เรียบร้อยแล้ว!
           </span>
         </div>
         {notifPermission === 'default' && (
@@ -109,14 +168,13 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
         </div>
         <div>
           <div className="text-xs sm:text-sm font-bold text-[#1E1B2E]">
-            {hasLoggedThisWeek
-              ? `แจ้งเตือนประจำวัน (ตั้งเวลา ${teacher.reminderTime} น.) — ติดตามความคืบหน้าวันนี้`
-              : `ถึงเวลาชั่งน้ำหนักสัปดาห์ที่ ${currentWeek} แล้ว!`}
+            เปิดรอบชั่งน้ำหนักสัปดาห์ที่ {activeRound.weekNumber} · กำหนดวันที่{' '}
+            {formatThaiDate(activeRound.weighInDate)}
           </div>
           <div className="text-xs text-[#5E5873]">
-            {hasLoggedThisWeek
-              ? 'สามารถบันทึกเช็กอินเพิ่มเติมได้ หรือเปิดแจ้งเตือนไว้เพื่อกระตุ้นวินัยทุกวัน'
-              : 'บันทึกน้ำหนักของคุณวันนี้เพื่อให้ท่าน ผอ. กฤษดาพร ยืนยันผลและอัปเดตอันดับเรียลไทม์'}
+            {activeRound.title
+              ? `${activeRound.title} — ส่งผลเพื่อให้ท่าน ผอ. กฤษดาพร ยืนยันผลและอัปเดตอันดับ`
+              : 'ส่งน้ำหนักของคุณรอบนี้เพื่อให้ท่าน ผอ. กฤษดาพร ยืนยันผลและอัปเดตอันดับเรียลไทม์'}
           </div>
         </div>
       </div>
@@ -136,7 +194,7 @@ export const ReminderBanner: React.FC<ReminderBannerProps> = ({
           onClick={onOpenLogModal}
           className="px-4 py-2 rounded-xl bg-[#E85D75] hover:bg-[#D64560] text-white text-xs font-semibold min-h-[40px] whitespace-nowrap"
         >
-          บันทึกน้ำหนักเลย
+          บันทึกน้ำหนักสัปดาห์ที่ {activeRound.weekNumber}
         </button>
       </div>
     </div>
