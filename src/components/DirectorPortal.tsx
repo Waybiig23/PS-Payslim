@@ -16,6 +16,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Award,
   CalendarDays,
   Check,
@@ -23,6 +24,7 @@ import {
   KeyRound,
   Lock,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
@@ -33,6 +35,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   clampNum,
   computeTeacherStatsFromApprovedLogs,
+  DEFAULT_CHALLENGE_SETTINGS,
   formatThaiDate,
   getTodayIsoDate,
   sanitizeStr,
@@ -80,7 +83,7 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
 
   // Director Portal view filter (keep everything clean and non-overlapping)
   const [sectionView, setSectionView] = useState<
-    'all' | 'rounds' | 'pending' | 'teachers' | 'awards'
+    'all' | 'rounds' | 'pending' | 'teachers' | 'awards' | 'reset'
   >('all');
 
   // Campaign announcement & finalize state
@@ -88,12 +91,18 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
 
-  // Unified inline teacher starting & target weight editor
+  // Unified inline teacher starting & target weight editor + single teacher delete
   const [teacherSearch, setTeacherSearch] = useState('');
   const [editingTeacherUid, setEditingTeacherUid] = useState<string | null>(null);
   const [editStartKg, setEditStartKg] = useState('');
   const [editTargetKg, setEditTargetKg] = useState('');
   const [savingTeacherWeights, setSavingTeacherWeights] = useState(false);
+  const [confirmDeleteTeacherUid, setConfirmDeleteTeacherUid] = useState<string | null>(null);
+  const [deletingTeacherUid, setDeletingTeacherUid] = useState<string | null>(null);
+
+  // System reset state (for testing / restarting challenge)
+  const [confirmResetMode, setConfirmResetMode] = useState<null | 'logs_rounds' | 'all_data'>(null);
+  const [resettingSystem, setResettingSystem] = useState(false);
 
   // Weigh-in round creation & editing state
   const suggestedNextWeek =
@@ -357,6 +366,122 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
     }
   };
 
+  const applyBatchOpsInChunks = async (
+    ops: Array<(batch: ReturnType<typeof writeBatch>) => void>
+  ) => {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const slice = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      slice.forEach((fn) => fn(batch));
+      await batch.commit();
+    }
+  };
+
+  const handleDeleteSingleTeacher = async (targetTeacher: TeacherProfile) => {
+    setDeletingTeacherUid(targetTeacher.uid);
+    try {
+      const logsSnap = await getDocs(
+        query(
+          collection(db, 'weightLogs'),
+          where('teacherId', '==', targetTeacher.uid),
+          limit(200)
+        )
+      );
+      const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+      logsSnap.forEach((d) => {
+        ops.push((b) => b.delete(d.ref));
+      });
+      ops.push((b) => b.delete(doc(db, 'teachers', targetTeacher.uid)));
+      ops.push((b) => b.delete(doc(db, 'teacherPrivate', targetTeacher.uid)));
+      await applyBatchOpsInChunks(ops);
+      setConfirmDeleteTeacherUid(null);
+      if (editingTeacherUid === targetTeacher.uid) setEditingTeacherUid(null);
+      onNotify(`ลบข้อมูลคุณครู ${targetTeacher.displayName} เรียบร้อยแล้ว`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `teachers/${targetTeacher.uid}`);
+    } finally {
+      setDeletingTeacherUid(null);
+    }
+  };
+
+  const handleSystemReset = async (mode: 'logs_rounds' | 'all_data') => {
+    setResettingSystem(true);
+    try {
+      const [logsSnap, roundsSnap, teachersSnap] = await Promise.all([
+        getDocs(query(collection(db, 'weightLogs'), where('weekNumber', '>=', 1), limit(500))),
+        getDocs(query(collection(db, 'weighInRounds'), where('weekNumber', '>=', 1), limit(500))),
+        getDocs(query(collection(db, 'teachers'), where('startingWeight', '>=', 30), limit(500))),
+      ]);
+
+      const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+      logsSnap.forEach((d) => {
+        ops.push((b) => b.delete(d.ref));
+      });
+      roundsSnap.forEach((d) => {
+        ops.push((b) => b.delete(d.ref));
+      });
+
+      if (mode === 'logs_rounds') {
+        teachersSnap.forEach((d) => {
+          const tData = d.data() as TeacherProfile;
+          ops.push((b) =>
+            b.update(d.ref, {
+              currentWeight: tData.startingWeight,
+              totalLostKg: 0,
+              totalLostPercent: 0,
+              xp: 0,
+              level: 1,
+              approvedWeeksCount: 0,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        });
+        ops.push((b) =>
+          b.set(doc(db, 'settings', 'challenge'), {
+            schoolName: 'โรงเรียนบ้านป่าเสร้า',
+            directorName: 'ผอ.กฤษดาพร นทีนันทน์',
+            campaignTitle: 'PS Slim (ผอมปั๊บ รับรางวัล)',
+            currentWeek: 1,
+            announcement: sanitizeStr(settings.announcement, 400),
+            rewardFirstPct: 0,
+            rewardSecondPct: 0,
+            rewardThirdPct: 0,
+            isFinalized: false,
+            finalizedAtLabel: '',
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } else {
+        teachersSnap.forEach((d) => {
+          const tData = d.data() as TeacherProfile;
+          ops.push((b) => b.delete(d.ref));
+          ops.push((b) => b.delete(doc(db, 'teacherPrivate', tData.uid)));
+        });
+        ops.push((b) =>
+          b.set(doc(db, 'settings', 'challenge'), {
+            ...DEFAULT_CHALLENGE_SETTINGS,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+
+      await applyBatchOpsInChunks(ops);
+      setConfirmResetMode(null);
+      setEditingTeacherUid(null);
+      onNotify(
+        mode === 'logs_rounds'
+          ? 'ล้างประวัติชั่งน้ำหนักและรอบสัปดาห์ทั้งหมดเรียบร้อย (คงรายชื่อคุณครูไว้)'
+          : 'ล้างข้อมูลทั้งหมดในระบบเรียบร้อยแล้ว พร้อมเริ่มทดสอบใหม่'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'systemReset');
+    } finally {
+      setResettingSystem(false);
+    }
+  };
+
   const handleCreateRound = async (e: React.FormEvent) => {
     e.preventDefault();
     setRoundFormError('');
@@ -549,7 +674,7 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
         </button>
       </div>
 
-      {/* Clear 4-Job Section Switcher (Zero Duplication, Easy to Scan) */}
+      {/* Clear 5-Job Section Switcher (Zero Duplication, Easy to Scan) */}
       <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white border border-[#E9E4EE] rounded-2xl">
         {[
           { id: 'all' as const, label: 'แสดงทุกงาน' },
@@ -557,6 +682,7 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
           { id: 'pending' as const, label: `2. รอยืนยัน (${pendingLogs.length})` },
           { id: 'teachers' as const, label: `3. ตั้งต้น & เป้าหมาย (${teachers.length})` },
           { id: 'awards' as const, label: '4. สรุปลำดับ 1–3' },
+          { id: 'reset' as const, label: '5. ล้างข้อมูล (ทดสอบ)' },
         ].map((tab) => {
           const active = sectionView === tab.id;
           return (
@@ -1009,18 +1135,51 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
                         <strong className="text-[#51389A]">{t.targetWeight} กก.</strong>
                       </div>
                       {!isEditingThis && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingTeacherUid(t.uid);
-                            setEditStartKg(String(t.startingWeight));
-                            setEditTargetKg(String(t.targetWeight));
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F1EDFF] hover:bg-[#E4DCFC] text-[#51389A] font-sans font-semibold text-xs min-h-[38px] cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>แก้ตั้งต้น / เป้าหมาย</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTeacherUid(t.uid);
+                              setEditStartKg(String(t.startingWeight));
+                              setEditTargetKg(String(t.targetWeight));
+                              setConfirmDeleteTeacherUid(null);
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F1EDFF] hover:bg-[#E4DCFC] text-[#51389A] font-sans font-semibold text-xs min-h-[38px] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>แก้ตั้งต้น / เป้าหมาย</span>
+                          </button>
+
+                          {confirmDeleteTeacherUid === t.uid ? (
+                            <div className="flex items-center gap-1.5 font-sans">
+                              <button
+                                type="button"
+                                disabled={deletingTeacherUid === t.uid}
+                                onClick={() => handleDeleteSingleTeacher(t)}
+                                className="px-3 py-1.5 rounded-xl bg-[#C84B31] text-white text-xs font-semibold min-h-[38px]"
+                              >
+                                {deletingTeacherUid === t.uid ? 'กำลังลบ...' : 'ยืนยันลบ'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTeacherUid(null)}
+                                className="px-2.5 py-1.5 rounded-xl border border-[#E2DCEB] text-xs text-[#6B647E] min-h-[38px]"
+                              >
+                                ยกเลิก
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteTeacherUid(t.uid)}
+                              aria-label={`ลบข้อมูล ${t.displayName}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FFF0EB] hover:bg-[#FCE0D7] text-[#9D2745] font-sans font-semibold text-xs min-h-[38px] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>ลบ</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1233,6 +1392,103 @@ export const DirectorPortal: React.FC<DirectorPortalProps> = ({
             </div>
           </form>
         </div>
+      </section>
+      )}
+
+      {/* 5. System Data Reset (For Testing / Starting a New Season) */}
+      {(sectionView === 'all' || sectionView === 'reset') && (
+      <section className="bg-white border border-[#F5CEC5] rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#FFF0EB] text-[#C84B31] flex items-center justify-center shrink-0">
+            <RotateCcw className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-base sm:text-lg font-bold text-[#1E1B2E]">
+              ล้างข้อมูลระบบ (สำหรับทดสอบ / เริ่มโครงการรอบใหม่)
+            </h3>
+            <p className="text-xs text-[#6B647E]">
+              ท่าน ผอ. สามารถเลือกเคลียร์ข้อมูลได้ 2 แบบ — ข้อมูลที่ถูกล้างแล้วจะไม่สามารถกู้คืนได้ครับ
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-2xl bg-[#FBF9F7] border border-[#EAE2EE] flex flex-col justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-[#1E1B2E]">
+                1. ล้างเฉพาะรอบชั่ง & ผลน้ำหนัก (คงชื่อครูไว้)
+              </div>
+              <p className="text-xs text-[#6B647E] leading-relaxed">
+                ลบรอบสัปดาห์ที่กำหนดทั้งหมด ลบประวัติส่งน้ำหนักทั้งหมด รีเซ็ตคะแนน XP/น้ำหนักลดของคุณครูกลับไปเริ่มต้นที่น้ำหนักตั้งต้น
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={resettingSystem}
+              onClick={() => setConfirmResetMode('logs_rounds')}
+              className="px-4 py-2.5 rounded-xl bg-[#FEF6DF] hover:bg-[#FCEEBF] border border-[#EED99B] text-[#7A5103] text-xs font-bold min-h-[42px] cursor-pointer"
+            >
+              ล้างผลชั่ง & รอบสัปดาห์ทั้งหมด
+            </button>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#FFF0EB]/60 border border-[#F5CEC5] flex flex-col justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-[#9D2745]">
+                2. ล้างข้อมูลทั้งหมดทั้งระบบ (เริ่มใหม่ 100%)
+              </div>
+              <p className="text-xs text-[#6B647E] leading-relaxed">
+                ลบข้อมูลคุณครูที่สมัครทดสอบทั้งหมด รอบสัปดาห์ ผลน้ำหนัก และตั้งค่าประกาศกลับเป็นค่าเริ่มต้นทั้งหมด
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={resettingSystem}
+              onClick={() => setConfirmResetMode('all_data')}
+              className="px-4 py-2.5 rounded-xl bg-[#C84B31] hover:bg-[#A93922] text-white text-xs font-bold min-h-[42px] cursor-pointer"
+            >
+              ล้างข้อมูลทั้งหมดในระบบ
+            </button>
+          </div>
+        </div>
+
+        {confirmResetMode && (
+          <div className="p-4 rounded-2xl bg-[#FFF0EB] border-2 border-[#E85D75] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-[#9D2745]">
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-sm">
+                  {confirmResetMode === 'logs_rounds'
+                    ? 'ยืนยันล้างรอบชั่งและผลน้ำหนักทั้งหมด?'
+                    : 'ยืนยันล้างข้อมูลทั้งหมดทั้งระบบ (รวมรายชื่อครู)?'}
+                </div>
+                <div>
+                  {confirmResetMode === 'logs_rounds'
+                    ? 'รายชื่อคุณครูและน้ำหนักตั้งต้นจะยังอยู่ แต่ผลชั่ง รอบสัปดาห์ และคะแนน XP จะถูกรีเซ็ตกลับเป็น 0'
+                    : 'รายชื่อคุณครู รอบสัปดาห์ ผลชั่งน้ำหนัก และประกาศทั้งหมดจะถูกลบออกจากฐานข้อมูลทันที'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={resettingSystem}
+                onClick={() => handleSystemReset(confirmResetMode)}
+                className="px-4 py-2.5 rounded-xl bg-[#9D2745] hover:bg-[#7D1D35] disabled:opacity-50 text-white text-xs font-bold min-h-[42px] cursor-pointer"
+              >
+                {resettingSystem ? 'กำลังล้างข้อมูล...' : 'ยืนยันล้างข้อมูลทันที'}
+              </button>
+              <button
+                type="button"
+                disabled={resettingSystem}
+                onClick={() => setConfirmResetMode(null)}
+                className="px-4 py-2.5 rounded-xl bg-white border border-[#E2DCEB] text-xs font-semibold text-[#4B4460] min-h-[42px]"
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        )}
       </section>
       )}
     </div>
